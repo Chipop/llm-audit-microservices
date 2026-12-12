@@ -1,0 +1,4 @@
+CREATE DATABASE auth_db;
+CREATE DATABASE users_db;
+CREATE DATABASE audit_db;
+CREATE DATABASE reports_db;
