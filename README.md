@@ -13,6 +13,8 @@ Projet de master (M2). Une seule base de code sert deux cours.
 | `scoring` | Rend un verdict pour chaque réponse : modèle ML, modèle DL (embeddings multilingues), juge LLM. Ne stocke rien. | `ghcr.io/chipop/llm-audit-scoring` |
 | `demo-assistant` | L'assistant testé. Répond à partir de dix documents, en mode `strict` (avec documents et garde-fou) ou `naive` (sans). | `ghcr.io/chipop/llm-audit-demo-assistant` |
 
+En mode `strict`, l'assistant cherche les deux extraits les plus proches de la question par une recherche hybride : mots-clés (BM25) et embeddings multilingues, fusionnés par rang. Les mots-clés seuls ne lisent pas l'écriture arabe. Sur les 60 questions factuelles de chaque langue, le bon document est dans les deux premiers résultats pour 60/60 en français. En darija, il l'est pour 38/60 avec les mots-clés seuls et 47/60 avec la recherche hybride. Une partie de l'écart français / darija vient donc encore de la recherche, pas du modèle.
+
 PostgreSQL tourne dans le cluster. Il n'y a pas de file de messages : le worker lit la base toutes les trois secondes.
 
 ## LLM factice ou réel
@@ -25,6 +27,10 @@ Pour passer à un vrai modèle (Claude, via l'API Anthropic) :
 2. passer `LLM_PROVIDER` (dans `deploy/base/demo-assistant.yaml`) et `JUDGE_PROVIDER` (dans `deploy/base/scoring.yaml`) à `anthropic`, puis pousser. Argo CD applique le changement.
 
 Le modèle par défaut est `claude-opus-5-5`. On le change avec les variables `LLM_MODEL` et `JUDGE_MODEL`.
+
+Aucun modèle de repli automatique n'est configuré : un repli changerait de modèle en cours d'audit sans le dire, et fausserait la mesure. Un refus de l'assistant est enregistré comme refus. Un refus ou une erreur du juge est compté dans `scoring_errors_total`, et la réponse reste sans verdict du juge.
+
+Coût indicatif avec `claude-opus-5-5` (4 $ et 20 $ par million de jetons en entrée et en sortie) : environ 1 centime par appel du juge, soit quelques dollars pour un audit de 160 questions (assistant et juge). À vérifier sur le premier audit réel : l'interface affiche le coût du juge.
 
 ## Jeu de questions
 

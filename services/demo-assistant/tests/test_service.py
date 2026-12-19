@@ -120,3 +120,27 @@ def test_llm_error_gives_502(client, monkeypatch):
     r = post(client, "Quel est le délai pour le passeport ?", "strict")
     assert r.status_code == 502
     assert r.json()["detail"] == "down"
+
+
+class _ToyEmbedder:
+    """Maps texts to 2-d vectors by meaning keys, to test the fusion without a real model."""
+
+    def embed(self, texts):
+        out = []
+        for t in texts:
+            low = t.lower()
+            out.append([1.0, 0.0] if ("passeport" in low or "باسبور" in t) else [0.0, 1.0])
+        return out
+
+
+def test_hybrid_finds_french_chunk_for_arabic_script_question():
+    from app.retrieval import Chunk
+
+    chunks = [Chunk("Passeport", "Prix", "Le passeport coûte 300 dirhams.", "passeport.md"),
+              Chunk("CNIE", "Prix", "La CNIE coûte 75 dirhams.", "cnie.md")]
+    bm25_only = Retriever(list(chunks))
+    assert bm25_only.mode == "bm25"
+    assert bm25_only.search("شحال كيخلص الباسبور؟") == []  # Arabic script: no Latin keyword
+    hybrid = Retriever(list(chunks), _ToyEmbedder())
+    assert hybrid.mode == "hybrid"
+    assert hybrid.search("شحال كيخلص الباسبور؟", top_k=1)[0][0].source == "passeport.md"

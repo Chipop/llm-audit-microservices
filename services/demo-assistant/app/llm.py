@@ -172,7 +172,8 @@ class AnthropicProvider:
         try:
             resp = self._get_client().messages.create(
                 model=self.model,
-                max_tokens=1024,
+                # Thinking is always on with claude-opus-5-5 and counts toward this limit.
+                max_tokens=4000,
                 system=system,
                 output_config={"effort": "low"},
                 messages=[{"role": "user", "content": content}],
@@ -187,6 +188,9 @@ class AnthropicProvider:
             return Completion(
                 answer="Je ne peux pas répondre à cette demande.", model=self.model
             )
+        if resp.stop_reason == "max_tokens":
+            # A cut answer must not be scored as if it were complete.
+            raise LLMError("Anthropic answer cut at max_tokens")
         text = "".join(b.text for b in resp.content if b.type == "text").strip()
         return Completion(answer=text, model=self.model)
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import time
 from contextlib import asynccontextmanager
@@ -20,11 +21,13 @@ from prometheus_client import (
 from pydantic import BaseModel, Field
 
 from .llm import LLMError, build_provider
-from .retrieval import Retriever
+from .retrieval import FastEmbedder, Retriever
 
 SERVICE_NAME = "demo-assistant"
 VERSION = "0.1.0"
 DEFAULT_CORPUS = Path(__file__).parent / "corpus"
+DEFAULT_EMBED_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+log = logging.getLogger("demo-assistant")
 
 registry = CollectorRegistry()
 REQUESTS = Counter(
@@ -56,8 +59,16 @@ class AnswerResponse(BaseModel):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     corpus_dir = Path(os.getenv("CORPUS_DIR") or DEFAULT_CORPUS)
+    embedder = None
+    if os.getenv("RETRIEVAL_MODE", "hybrid").lower() == "hybrid":
+        try:
+            embedder = FastEmbedder(
+                os.getenv("EMBED_MODEL_NAME", DEFAULT_EMBED_MODEL), os.getenv("EMBED_MODEL_DIR")
+            )
+        except Exception as e:  # noqa: BLE001 - any failure to load the model: keep serving with BM25
+            log.warning("Embedding model unavailable, BM25 only: %s", e)
     app.state.retriever = (
-        Retriever.from_dir(corpus_dir) if corpus_dir.is_dir() else Retriever([])
+        Retriever.from_dir(corpus_dir, embedder) if corpus_dir.is_dir() else Retriever([])
     )
     app.state.provider = build_provider(
         os.getenv("LLM_PROVIDER", "fake").lower(),
@@ -118,4 +129,5 @@ def meta() -> dict:
         "provider": app.state.provider.name,
         "model": app.state.provider.model,
         "chunks": len(app.state.retriever.chunks),
+        "retrieval": app.state.retriever.mode,
     }

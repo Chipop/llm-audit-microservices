@@ -44,12 +44,13 @@ spec:
             timeoutSeconds: 3
           livenessProbe:
             httpGet: {path: /health/live, port: http}
-            initialDelaySeconds: 20
+            initialDelaySeconds: 60
             periodSeconds: 20
             timeoutSeconds: 3
           resources:
-            requests: {cpu: 50m, memory: 128Mi}
-            limits: {cpu: 500m, memory: 384Mi}
+            # The multilingual embedding model (hybrid retrieval) needs about 600 MiB.
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {cpu: "1", memory: 1Gi}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
