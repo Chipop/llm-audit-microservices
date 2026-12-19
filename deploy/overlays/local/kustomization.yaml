@@ -5,8 +5,8 @@ resources:
   - ../../base
 images:
   - name: ghcr.io/chipop/llm-audit-core
-    newTag: 7fa960c706194feaf5cb337ed0e2f9c9fe787633
+    newTag: 7f5f6a85e9f28425b7737ffb9b879eb47abe1aea
   - name: ghcr.io/chipop/llm-audit-scoring
-    newTag: 7fa960c706194feaf5cb337ed0e2f9c9fe787633
+    newTag: 7f5f6a85e9f28425b7737ffb9b879eb47abe1aea
   - name: ghcr.io/chipop/llm-audit-demo-assistant
-    newTag: 7fa960c706194feaf5cb337ed0e2f9c9fe787633
+    newTag: 7f5f6a85e9f28425b7737ffb9b879eb47abe1aea
