@@ -1,120 +1,201 @@
 name: CI/CD GitOps
 
+# On every push and pull request: lint, tests, secret scan, dependency scan,
+# then each image is built and scanned BEFORE it is pushed.
+# On main only: the images are pushed to GHCR and the new tag is written to
+# deploy/overlays/local. Argo CD sees that commit and deploys it.
+# CI never talks to the cluster.
+
 on:
-  pull_request:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  packages: write
-  security-events: write
+  contents: read
 
 concurrency:
-  group: llm-audit-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}
+  # Never cancel a run on main halfway through a promotion.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
-  PYTHON_VERSION: "3.13"
+  PYTHON_VERSION: "3.12"
+  TRIVY_VERSION: v0.77.0
 
 jobs:
-  quality:
-    name: Tests and lint
+  test-core:
+    name: Tests core
     runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17.12-alpine3.25
+        env:
+          POSTGRES_DB: llm_audit
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci-only-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ci -d llm_audit"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     defaults:
       run:
-        working-directory: services/common
+        working-directory: services/core
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: llm_audit
+      POSTGRES_USER: ci
+      POSTGRES_PASSWORD: ci-only-password
+      DJANGO_SECRET_KEY: ci-only-secret-key
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-      - run: pip install -r requirements.txt
+          cache: pip
+          cache-dependency-path: services/core/requirements*.txt
+      - run: pip install -r requirements-dev.txt
       - run: ruff check .
       - run: pytest -q
 
-  source-security:
-    name: Source security
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: semgrep/semgrep-action@v1
-        with:
-          config: p/default
-      - uses: aquasecurity/trivy-action@0.28.0
-        with:
-          scan-type: fs
-          scan-ref: .
-          format: sarif
-          output: trivy-fs.sarif
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-      - uses: github/codeql-action/upload-sarif@v3
-        with: {sarif_file: trivy-fs.sarif}
-
-  build-scan-publish:
-    name: Build ${{ matrix.service }}
-    needs: [quality, source-security]
+  test-services:
+    name: Tests ${{ matrix.service }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {service: auth, dockerfile: services/auth-service/Dockerfile}
-          - {service: users, dockerfile: services/users-service/Dockerfile}
-          - {service: audit, dockerfile: services/audit-service/Dockerfile}
-          - {service: reports, dockerfile: services/reports-service/Dockerfile}
+        service: [scoring, demo-assistant]
+    defaults:
+      run:
+        working-directory: services/${{ matrix.service }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - name: Normalize image prefix
-        id: image
-        run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/llm-audit-${{ matrix.service }}" >> "$GITHUB_OUTPUT"
-      - uses: docker/login-action@v3
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: services/${{ matrix.service }}/requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: pytest -q
+
+  secret-scan:
+    name: Secret scan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          context: .
-          file: ${{ matrix.dockerfile }}
-          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-          load: true
-          tags: ${{ steps.image.outputs.name }}:${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-      - uses: aquasecurity/trivy-action@0.28.0
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  dependency-scan:
+    name: Dependency scan
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Trivy report for the Security tab
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ${{ steps.image.outputs.name }}:${{ github.sha }}
+          version: ${{ env.TRIVY_VERSION }}
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          format: sarif
+          output: trivy-fs.sarif
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        if: always() && hashFiles('trivy-fs.sarif') != ''
+        with:
+          sarif_file: trivy-fs.sarif
+      - name: Trivy gate
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          skip-setup-trivy: true
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
           format: table
           exit-code: "1"
           severity: HIGH,CRITICAL
           ignore-unfixed: true
 
-  promote-gitops:
-    name: Promote immutable images in GitOps
-    needs: build-scan-publish
+  build-scan-push:
+    name: Image ${{ matrix.service }}
+    needs: [test-core, test-services, secret-scan, dependency-scan]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        service: [core, scoring, demo-assistant]
+    env:
+      IMAGE: ghcr.io/chipop/llm-audit-${{ matrix.service }}:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build (not pushed yet)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: services/${{ matrix.service }}/Dockerfile
+          load: true
+          push: false
+          tags: ${{ env.IMAGE }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+      - name: Scan the image, stop on HIGH or CRITICAL with a fix
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          image-ref: ${{ env.IMAGE }}
+          format: table
+          exit-code: "1"
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push the scanned image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: docker push "$IMAGE"
+
+  promote:
+    name: Write the new tag in Git
+    needs: build-scan-push
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Update production image references
-        env:
-          IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}
-          IMAGE_TAG: ${{ github.sha }}
-        run: |
-          IMAGE_PREFIX="${IMAGE_PREFIX,,}"
-          sed -i "s#newName: ghcr.io/REPLACE_ME/#newName: ${IMAGE_PREFIX}/#g" k8s/overlays/production/kustomization.yaml
-          sed -i "s/newTag: .*/newTag: ${IMAGE_TAG}/g" k8s/overlays/production/kustomization.yaml
-      - name: Commit desired state
+          ref: main
+      - name: Commit the new image tag
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add k8s/overlays/production/kustomization.yaml
-          git diff --cached --quiet || git commit -m "chore(gitops): promote ${GITHUB_SHA}"
-          git push
+          for attempt in 1 2 3; do
+            git pull --rebase origin main
+            sed -i "s/newTag: .*/newTag: ${GITHUB_SHA}/" deploy/overlays/local/kustomization.yaml
+            git add deploy/overlays/local/kustomization.yaml
+            git diff --cached --quiet && exit 0
+            git commit -m "chore(deploy): images ${GITHUB_SHA::7}"
+            git push origin HEAD:main && exit 0
+            git reset --hard origin/main
+            sleep 5
+          done
+          exit 1

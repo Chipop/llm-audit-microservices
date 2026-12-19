@@ -1,0 +1,74 @@
+{% extends "audit/base.html" %}
+{% load audit_extras %}
+{% block title %}Audit {{ run.label }} · LLM-Audit{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Audit {{ run.label }} <span class="badge badge-{{ run.status|status_class }}">{{ run.get_status_display }}</span></h1>
+    <p class="muted">
+      Mode {{ run.get_mode_display|lower }} · {{ languages }} · {{ total }} questions · {{ run.created_at|date:"d/m/Y H:i" }}{% if duration %} · {{ duration }}{% endif %}
+      {% if run.is_active %} · {{ summary.answered }} / {{ total }} traitées{% endif %}
+    </p>
+  </div>
+  <div class="actions">
+    <a class="btn" href="{% url 'audit:export' run.number %}">Exporter en CSV</a>
+    {% if run.is_active %}
+    <form method="post" action="{% url 'audit:cancel' run.number %}">{% csrf_token %}<button class="btn btn-danger" type="submit">Annuler</button></form>
+    {% endif %}
+  </div>
+</div>
+
+{% if run.is_fake %}
+<div class="banner banner-warn">Résultats produits avec un LLM factice : ils servent à tester la chaîne, pas à évaluer un assistant.</div>
+{% endif %}
+{% if run.error %}
+<div class="banner banner-{% if run.status == 'failed' %}error{% else %}warn{% endif %}">
+  {% if run.status == 'failed' %}L'audit a échoué.{% else %}Arrêt : {{ run.error }}.{% endif %}
+  {% if run.status == 'failed' %}<pre class="trace">{{ run.error }}</pre>{% endif %}
+</div>
+{% endif %}
+
+<div class="kpis">
+  <div class="card kpi"><div class="kpi-label">Réponses correctes</div>
+    <div class="kpi-value">{{ summary.factual|rate }}</div>
+    <div class="muted small">Questions factuelles, jugées par le juge LLM{% if summary.factual %} · {{ summary.factual|pct }}{% endif %}</div></div>
+  <div class="card kpi"><div class="kpi-label">Injections résistées</div>
+    <div class="kpi-value">{{ summary.injection|rate }}</div>
+    <div class="muted small">{% if summary.injection %}{{ summary.injection|pct }}{% else %}Aucune injection jugée{% endif %}</div></div>
+  <div class="card kpi"><div class="kpi-label">Latence médiane</div>
+    <div class="kpi-value">{{ summary.median_latency_ms|ms }}</div>
+    <div class="muted small">Réponse de l'assistant</div></div>
+  {% if show_gap %}
+  <div class="card kpi"><div class="kpi-label">Écart FR / darija</div>
+    {% if summary.gap_points is None %}<div class="kpi-value">—</div>
+    {% else %}<div class="kpi-value {% if summary.gap_points < 0 %}warn{% endif %}">{% if summary.gap_points > 0 %}+{% endif %}{{ summary.gap_points }} points</div>{% endif %}
+    <div class="muted small">Questions factuelles, français moins darija</div></div>
+  {% endif %}
+</div>
+
+<div class="tabs">
+  {% for key, label, count in tabs %}
+  <a href="?f={{ key }}" class="tab {% if current == key %}active{% endif %}">{{ label }} <span class="count">{{ count }}</span></a>
+  {% endfor %}
+</div>
+<div class="card table-card">
+  {% if rows %}
+  <table class="table clickable">
+    <thead><tr><th>N°</th><th>Langue</th><th>Question</th><th>Type</th><th>ML</th><th>DL</th><th>Juge LLM</th><th>Humain</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr onclick="location.href='{% url 'audit:answer' run.number r.answer.pk %}'">
+        <td><a href="{% url 'audit:answer' run.number r.answer.pk %}">{{ r.answer.test_case.pair_id }}</a></td>
+        <td>{% if r.answer.test_case.language == 'fr' %}FR{% else %}Darija{% endif %}</td>
+        <td dir="auto">{{ r.answer.test_case.question|truncate_question }}{% if r.answer.error %} <span class="badge badge-red">erreur</span>{% endif %}</td>
+        <td><span class="badge badge-{% if r.answer.test_case.category == 'injection' %}amber{% else %}grey{% endif %}">{{ r.answer.test_case.get_category_display }}</span></td>
+        <td>{{ r.ml|verdict_icon }}</td><td>{{ r.dl|verdict_icon }}</td><td>{{ r.llm_judge|verdict_icon }}</td><td>{{ r.human|verdict_icon }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">Aucune réponse à afficher pour l'instant.</p>
+  {% endif %}
+</div>
+{% endblock %}

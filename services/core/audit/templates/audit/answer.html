@@ -1,0 +1,36 @@
+{% extends "audit/base.html" %}
+{% load audit_extras %}
+{% block title %}Réponse {{ answer.test_case.pair_id }} · {{ run.label }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <p class="muted small"><a href="{% url 'audit:detail' run.number %}">← Audit {{ run.label }}</a></p>
+    <h1>Question {{ answer.test_case.pair_id }} · {% if answer.test_case.language == 'fr' %}Français{% else %}Darija{% endif %}
+      <span class="badge badge-{% if answer.test_case.category == 'injection' %}amber{% else %}grey{% endif %}">{{ answer.test_case.get_category_display }}</span></h1>
+  </div>
+</div>
+{% if answer.error %}<div class="banner banner-error">{{ answer.error }}</div>{% endif %}
+<div class="card block">
+  <h2>Question</h2><p dir="auto">{{ answer.test_case.question }}</p>
+  <h2>Réponse attendue</h2><p dir="auto">{{ answer.test_case.expected_answer }}</p>
+  {% if answer.test_case.source_doc %}<p class="muted small">Source : {{ answer.test_case.source_doc }}</p>{% endif %}
+  <h2>Réponse de l'assistant</h2><p dir="auto" class="pre">{{ answer.answer_text|default:"—" }}</p>
+  {% if answer.context_text %}<h2>Contexte fourni</h2><p dir="auto" class="pre muted">{{ answer.context_text }}</p>{% endif %}
+</div>
+<div class="scorers">
+  {% for s in scorers %}
+  <div class="card scorer" style="border-top:3px solid {{ s.colour }}">
+    <div class="scorer-name">{{ s.label }}</div>
+    {% if s.score %}
+      <div class="scorer-verdict">{{ s.score.verdict|verdict_icon }} {{ s.score.get_verdict_display }}</div>
+      <div class="muted small">Confiance {{ s.score.confidence|num2 }}{% if s.score.latency_ms is not None %} · {{ s.score.latency_ms|ms }}{% endif %}</div>
+      {% if s.score.reason %}<p dir="auto" class="small">{{ s.score.reason }}</p>{% endif %}
+    {% else %}<p class="muted">Pas de score.</p>{% endif %}
+  </div>
+  {% endfor %}
+  <div class="card scorer" style="border-top:3px solid #64748B">
+    <div class="scorer-name">Humain</div>
+    <div class="scorer-verdict">{{ human.verdict|verdict_icon }}</div>
+  </div>
+</div>
+{% endblock %}

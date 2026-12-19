@@ -1,0 +1,39 @@
+# Runs before the new pods on every sync: migrations, admin account, test set.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: core-bootstrap
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: core-bootstrap, app.kubernetes.io/part-of: llm-audit, llm-audit/db-client: "true"}
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: bootstrap
+          image: ghcr.io/chipop/llm-audit-core
+          command: ["python", "manage.py", "bootstrap"]
+          envFrom:
+            - configMapRef: {name: core-config}
+            - secretRef: {name: llm-audit-runtime}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 384Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}

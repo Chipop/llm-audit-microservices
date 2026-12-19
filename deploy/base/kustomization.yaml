@@ -1,0 +1,19 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: llm-audit
+resources:
+  - namespace.yaml
+  - postgres.yaml
+  - migrate-job.yaml
+  - core.yaml
+  - scoring.yaml
+  - demo-assistant.yaml
+  - network-policy.yaml
+  - monitoring.yaml
+# The Grafana board, picked up by the Grafana sidecar through its label.
+configMapGenerator:
+  - name: grafana-dashboard-llm-audit
+    files: [dashboards/llm-audit.json]
+    options:
+      disableNameSuffixHash: true
+      labels: {grafana_dashboard: "1"}

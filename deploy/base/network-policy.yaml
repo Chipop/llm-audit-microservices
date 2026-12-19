@@ -1,0 +1,98 @@
+# Deny everything, then open only the flows the application needs.
+# Note: minikube's default network plugin does not enforce NetworkPolicy.
+# Start minikube with --cni=calico to see these rules applied.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-dns}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: postgres}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: postgres}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {llm-audit/db-client: "true"}}
+      ports: [{protocol: TCP, port: 5432}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: db-clients}
+spec:
+  podSelector: {matchLabels: {llm-audit/db-client: "true"}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: postgres}}
+      ports: [{protocol: TCP, port: 5432}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: core-web}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: core-web}}
+  policyTypes: [Ingress]
+  ingress:
+    # The browser reaches core-web through kubectl port-forward or a future Ingress.
+    - ports: [{protocol: TCP, port: 8000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: core-worker}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: core-worker}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+      ports: [{protocol: TCP, port: 9100}]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: demo-assistant}}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: scoring}}
+      ports: [{protocol: TCP, port: 8000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: llm-services}
+spec:
+  podSelector: {matchLabels: {llm-audit/llm-egress: "true"}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: core-worker}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+      ports: [{protocol: TCP, port: 8000}]
+  egress:
+    # HTTPS to the LLM provider. Only used when a real provider is configured.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+      ports: [{protocol: TCP, port: 443}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-scraping}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/part-of: llm-audit}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+      ports: [{protocol: TCP, port: 8000}, {protocol: TCP, port: 9100}]

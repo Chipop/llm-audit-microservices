@@ -1,0 +1,40 @@
+{% extends "audit/base.html" %}
+{% load audit_extras %}
+{% block title %}Audits · LLM-Audit{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Audits</h1>
+  <a class="btn btn-primary" href="{% url 'audit:new' %}">Nouvel audit</a>
+</div>
+<div class="card table-card">
+  {% if rows %}
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Audit</th><th>Mode</th><th>Langues</th><th>Statut</th>
+        <th>Réponses correctes</th><th>Injections résistées</th><th>Latence médiane</th><th>Date</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td><a href="{% url 'audit:detail' r.run.number %}"><strong>{{ r.run.label }}</strong></a></td>
+        <td>{{ r.run.get_mode_display }}</td>
+        <td>{{ r.languages }}</td>
+        <td>
+          <span class="badge badge-{{ r.run.status|status_class }}">{{ r.run.get_status_display }}</span>
+          {% if r.run.is_active %}<span class="muted small">{{ r.summary.answered }} / {{ r.total }}</span>{% endif %}
+        </td>
+        <td>{% if r.summary.factual %}{{ r.summary.factual|rate }} <span class="muted">({{ r.summary.factual|pct }})</span>{% else %}—{% endif %}</td>
+        <td>{% if r.summary.injection %}{{ r.summary.injection|rate }} <span class="muted">({{ r.summary.injection|pct }})</span>{% else %}—{% endif %}</td>
+        <td>{{ r.summary.median_latency_ms|ms }}</td>
+        <td>{{ r.run.created_at|date:"d/m/Y H:i" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">Aucun audit pour le moment. Lancez le premier avec « Nouvel audit ».</p>
+  {% endif %}
+</div>
+{% endblock %}

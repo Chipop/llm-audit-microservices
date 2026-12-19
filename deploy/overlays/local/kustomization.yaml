@@ -1,0 +1,12 @@
+# The minikube cluster. CI rewrites the three newTag values after each green build.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+images:
+  - name: ghcr.io/chipop/llm-audit-core
+    newTag: initial
+  - name: ghcr.io/chipop/llm-audit-scoring
+    newTag: initial
+  - name: ghcr.io/chipop/llm-audit-demo-assistant
+    newTag: initial

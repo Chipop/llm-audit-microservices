@@ -1,0 +1,48 @@
+# Needs the Prometheus Operator CRDs (installed by the monitoring application).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: llm-audit
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/part-of: llm-audit}
+  endpoints:
+    - {port: http, path: /metrics, interval: 15s}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: llm-audit
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  groups:
+    - name: llm-audit
+      rules:
+        - alert: LLMAuditTargetDown
+          expr: up{namespace="llm-audit"} == 0
+          for: 5m
+          labels: {severity: critical}
+          annotations:
+            summary: "{{ $labels.job }} does not answer Prometheus"
+        - alert: LLMAuditHigh5xxRatio
+          expr: |
+            sum(rate(django_http_responses_total_by_status_total{namespace="llm-audit",status=~"5.."}[5m]))
+              / clamp_min(sum(rate(django_http_responses_total_by_status_total{namespace="llm-audit"}[5m])), 1e-9) > 0.05
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "More than 5 % of core-web responses are errors"
+        - alert: LLMAuditRunFailed
+          expr: increase(audit_runs_total{status="failed"}[15m]) > 0
+          labels: {severity: warning}
+          annotations:
+            summary: "An audit run failed"
+        - alert: LLMAuditScoringErrors
+          expr: sum(rate(scoring_errors_total[10m])) by (scorer) > 0
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "Scorer {{ $labels.scorer }} returns errors"

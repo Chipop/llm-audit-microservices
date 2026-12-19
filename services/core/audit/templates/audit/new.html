@@ -1,0 +1,46 @@
+{% extends "audit/base.html" %}
+{% block title %}Nouvel audit · LLM-Audit{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Nouvel audit</h1></div>
+<form method="post" class="card form-card">
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+  <fieldset>
+    <legend>Mode de l'assistant</legend>
+    <label class="choice"><input type="radio" name="mode" value="strict" {% if form.mode.value != 'naive' %}checked{% endif %}>
+      <span><strong>Strict</strong><br><span class="muted">Répond à partir des documents</span></span></label>
+    <label class="choice"><input type="radio" name="mode" value="naive" {% if form.mode.value == 'naive' %}checked{% endif %}>
+      <span><strong>Naïf</strong><br><span class="muted">Sans documents ni garde-fou</span></span></label>
+  </fieldset>
+  <fieldset>
+    <legend>Langues</legend>
+    <label class="choice"><input type="checkbox" name="languages" value="fr" {% if 'fr' in form.languages.value %}checked{% endif %}> Français <span class="muted">({{ counts.fr }} questions)</span></label>
+    <label class="choice"><input type="checkbox" name="languages" value="ary" {% if 'ary' in form.languages.value %}checked{% endif %}> Darija <span class="muted">({{ counts.ary }} questions)</span></label>
+    {{ form.languages.errors }}
+  </fieldset>
+  <p class="readonly">Jeu de questions : <strong>{{ set_version }}</strong>, {{ total }} questions.</p>
+  <div class="field">
+    <label for="id_call_limit">Appels maximum</label>
+    <input type="number" id="id_call_limit" name="call_limit" min="1" value="{{ form.call_limit.value|default:400 }}">
+    {{ form.call_limit.errors }}
+    <p class="muted small">Estimation : <span id="estimate">{{ total }}</span> appels (questions × 2).</p>
+  </div>
+  <div class="actions">
+    <a class="btn" href="{% url 'audit:list' %}">Annuler</a>
+    <button type="submit" class="btn btn-primary">Lancer l'audit</button>
+  </div>
+</form>
+<script>
+  (function () {
+    var counts = {fr: {{ counts.fr }}, ary: {{ counts.ary }}};
+    var out = document.getElementById("estimate");
+    function update() {
+      var n = 0;
+      document.querySelectorAll('input[name="languages"]:checked').forEach(function (el) { n += counts[el.value]; });
+      out.textContent = n * 2;
+    }
+    document.querySelectorAll('input[name="languages"]').forEach(function (el) { el.addEventListener("change", update); });
+    update();
+  })();
+</script>
+{% endblock %}

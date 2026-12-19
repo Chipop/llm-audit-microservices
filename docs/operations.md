@@ -1,35 +1,34 @@
-# Exploitation et sécurité
+# Exploitation
 
-## Pré-requis cluster
+## Ordre de déploiement
 
-- Un contrôleur Ingress et un émetteur de certificats (cert-manager) selon l'environnement.
-- Argo CD installé dans le namespace `argocd`.
-- `kube-prometheus-stack` (Prometheus Operator + Grafana) installé avant les `ServiceMonitor`.
-- Un mécanisme de secrets : External Secrets Operator, Vault ou Sealed Secrets. Les valeurs de démonstration ne doivent pas être appliquées en production.
-- Une instance PostgreSQL managée ou opérée séparément. Le secret `llm-audit-runtime` doit contenir `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_PASSWORD` et `DJANGO_SECRET_KEY`.
+Argo CD applique l'application `llm-audit` par vagues :
 
-## Bootstrap GitOps
+1. vague 0 : PostgreSQL (StatefulSet avec volume persistant) ;
+2. vague 1 : le Job `core-bootstrap`, lancé à chaque synchronisation. Il applique les migrations, crée ou met à jour le compte administrateur, puis charge le jeu de questions. Il est idempotent ;
+3. vague 2 : `core-web`, `core-worker`, `scoring`, `demo-assistant`.
 
-Les applications Argo CD sont déclarées sous `argocd/bootstrap`. Le root application surveille ce répertoire et crée les applications métier. Chaque application surveille ensuite l'overlay Kubernetes correspondant.
+Le `ServiceMonitor` et la `PrometheusRule` ont besoin des CRD de Prometheus Operator. Ils portent l'option `SkipDryRunOnMissingResource`, et l'application réessaie la synchronisation tant que l'application `monitoring` ne les a pas installées.
 
-```powershell
-kubectl apply -f argocd/bootstrap/root-application.yaml
-argocd app list
-```
+## Secrets
 
-Le namespace de destination est créé par le manifest `k8s/base/namespace.yaml`. Le mode `automated` active `prune` et `selfHeal` : Git fait autorité sur les ressources suivies.
+Deux secrets sont créés par `scripts/bootstrap-cluster.sh`, hors de Git :
 
-## CI/CD
+- `llm-audit/llm-audit-runtime` : `DJANGO_SECRET_KEY`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, et plus tard `ANTHROPIC_API_KEY` ;
+- `monitoring/grafana-admin` : `admin-user`, `admin-password`.
 
-`.github/workflows/ci-cd.yml` s'exécute sur push et pull request :
+Django refuse de démarrer sans `DJANGO_SECRET_KEY` et `DJANGO_ALLOWED_HOSTS`.
 
-1. exécute les tests Django et les contrôles Ruff ;
-2. analyse le dépôt avec Semgrep et les dépendances/images avec Trivy ;
-3. construit et publie les images sur `main` ;
-4. met à jour le tag SHA dans le manifeste de production.
+## Supervision
 
-Pour rendre l'étape de publication disponible, configurez les permissions GitHub Actions `contents: write` et `packages: write`. Protégez `main` avec revue obligatoire. Argo CD ne reçoit aucune clé de déploiement dans le workflow : il tire son état depuis Git.
+- Prometheus lit `/metrics` sur `core-web`, `scoring` et `demo-assistant`, et le port 9100 du worker.
+- Le tableau Grafana « LLM-Audit » est un fichier JSON dans `deploy/base/dashboards/`. Kustomize le place dans une ConfigMap que Grafana charge seul.
+- Alertes (`deploy/base/monitoring.yaml`) : cible injoignable, plus de 5 % d'erreurs 5xx sur `core-web`, audit en échec, erreurs d'un évaluateur. Alertmanager est désactivé sur minikube : les alertes sont visibles dans Prometheus et Grafana.
 
-## Alertes recommandées
+## Images
 
-Les `PrometheusRule` fournis signalent les services indisponibles et les réponses HTTP 5xx. Configurez Alertmanager avec votre canal d'astreinte avant une mise en production.
+Chaque image est construite, analysée par Trivy, puis publiée sur GHCR avec le SHA du commit pour tag. Les paquets GHCR doivent être publics pour que minikube les télécharge sans identifiants. Sinon, il faut un `imagePullSecret`.
+
+## Sécurité des conteneurs
+
+Utilisateur non root numérique (10001), système de fichiers racine en lecture seule avec `/tmp` en `emptyDir`, aucune capacité Linux, profil seccomp par défaut. Le modèle DL est téléchargé à la construction de l'image `scoring` et lu sans réseau à l'exécution.

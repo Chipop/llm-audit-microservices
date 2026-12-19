@@ -1,0 +1,130 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: core-config
+data:
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: llm_audit
+  DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1,core-web,core-web.llm-audit.svc"
+  CSRF_TRUSTED_ORIGINS: "http://localhost:8080,http://127.0.0.1:8080"
+  ASSISTANT_URL: http://demo-assistant:8000
+  SCORING_URL: http://scoring:8000
+  WORKER_POLL_SECONDS: "3"
+  WORKER_METRICS_PORT: "9100"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: core-web
+  labels: {app.kubernetes.io/name: core-web, app.kubernetes.io/part-of: llm-audit}
+spec:
+  selector: {app.kubernetes.io/name: core-web}
+  ports:
+    - {name: http, port: 8000, targetPort: http}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: core-web
+  labels: {app.kubernetes.io/name: core-web}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: core-web}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: core-web, app.kubernetes.io/part-of: llm-audit, llm-audit/db-client: "true"}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: core-web
+          image: ghcr.io/chipop/llm-audit-core
+          ports:
+            - {name: http, containerPort: 8000}
+          envFrom:
+            - configMapRef: {name: core-config}
+            - secretRef: {name: llm-audit-runtime}
+          readinessProbe:
+            httpGet: {path: /health/ready, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: {path: /health/live, port: http}
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+          resources:
+            requests: {cpu: 100m, memory: 192Mi}
+            limits: {cpu: 500m, memory: 384Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: core-worker-metrics
+  labels: {app.kubernetes.io/name: core-worker, app.kubernetes.io/part-of: llm-audit}
+spec:
+  selector: {app.kubernetes.io/name: core-worker}
+  ports:
+    - {name: http, port: 9100, targetPort: metrics}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: core-worker
+  labels: {app.kubernetes.io/name: core-worker}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: core-worker}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: core-worker, app.kubernetes.io/part-of: llm-audit, llm-audit/db-client: "true"}
+    spec:
+      terminationGracePeriodSeconds: 90
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: core-worker
+          image: ghcr.io/chipop/llm-audit-core
+          command: ["python", "manage.py", "run_worker"]
+          ports:
+            - {name: metrics, containerPort: 9100}
+          envFrom:
+            - configMapRef: {name: core-config}
+            - secretRef: {name: llm-audit-runtime}
+          livenessProbe:
+            tcpSocket: {port: metrics}
+            initialDelaySeconds: 20
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 384Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}

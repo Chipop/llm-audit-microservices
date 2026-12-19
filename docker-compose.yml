@@ -1,104 +1,64 @@
+# Local development without Kubernetes. Copy .env.example to .env first.
+# The cluster deployment lives in deploy/ and is applied by Argo CD.
 name: llm-audit
 
-x-django-env: &django-env
-  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?set DJANGO_SECRET_KEY in .env}
-  DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
+x-core-env: &core-env
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?set it in .env}
+  DJANGO_DEBUG: "true"
+  DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
+  CSRF_TRUSTED_ORIGINS: http://localhost:8000
   POSTGRES_HOST: postgres
-  POSTGRES_PORT: 5432
-  POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
-  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-
-x-django-service: &django-service
-  environment:
-    <<: *django-env
-  depends_on:
-    postgres:
-      condition: service_healthy
-  restart: unless-stopped
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: llm_audit
+  POSTGRES_USER: ${POSTGRES_USER:?set it in .env}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+  ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set it in .env}
+  ASSISTANT_URL: http://demo-assistant:8000
+  SCORING_URL: http://scoring:8000
 
 services:
   postgres:
-    image: postgres:16.6-alpine
+    image: postgres:17.12-alpine3.25
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: postgres
-    volumes:
-      - postgres-data:/var/lib/postgresql/data
-      - ./infra/postgres/init-databases.sql:/docker-entrypoint-initdb.d/init-databases.sql:ro
+      POSTGRES_DB: llm_audit
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: [postgres-data:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d postgres"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d llm_audit"]
       interval: 5s
-      timeout: 5s
       retries: 10
-    restart: unless-stopped
 
-  auth-service:
-    <<: *django-service
-    build:
-      context: .
-      dockerfile: services/auth-service/Dockerfile
+  core-bootstrap:
+    build: {context: ., dockerfile: services/core/Dockerfile}
+    command: ["python", "manage.py", "bootstrap"]
+    environment: *core-env
+    depends_on: {postgres: {condition: service_healthy}}
+
+  core-web:
+    build: {context: ., dockerfile: services/core/Dockerfile}
+    environment: *core-env
+    ports: ["8000:8000"]
+    depends_on: {core-bootstrap: {condition: service_completed_successfully}}
+
+  core-worker:
+    build: {context: ., dockerfile: services/core/Dockerfile}
+    command: ["python", "manage.py", "run_worker"]
+    environment: *core-env
+    depends_on: {core-bootstrap: {condition: service_completed_successfully}}
+
+  scoring:
+    build: {context: ., dockerfile: services/scoring/Dockerfile}
     environment:
-      <<: *django-env
-      POSTGRES_DB: auth_db
-      SERVICE_NAME: auth-service
-    ports: ["8001:8000"]
+      JUDGE_PROVIDER: ${JUDGE_PROVIDER:-fake}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
 
-  users-service:
-    <<: *django-service
-    build:
-      context: .
-      dockerfile: services/users-service/Dockerfile
+  demo-assistant:
+    build: {context: ., dockerfile: services/demo-assistant/Dockerfile}
     environment:
-      <<: *django-env
-      POSTGRES_DB: users_db
-      SERVICE_NAME: users-service
-    ports: ["8002:8000"]
-
-  audit-service:
-    <<: *django-service
-    build:
-      context: .
-      dockerfile: services/audit-service/Dockerfile
-    environment:
-      <<: *django-env
-      POSTGRES_DB: audit_db
-      SERVICE_NAME: audit-service
-    ports: ["8003:8000"]
-
-  reports-service:
-    <<: *django-service
-    build:
-      context: .
-      dockerfile: services/reports-service/Dockerfile
-    environment:
-      <<: *django-env
-      POSTGRES_DB: reports_db
-      SERVICE_NAME: reports-service
-    ports: ["8004:8000"]
-
-  prometheus:
-    image: prom/prometheus:v3.1.0
-    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus"]
-    volumes:
-      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - prometheus-data:/prometheus
-    ports: ["9090:9090"]
-    restart: unless-stopped
-
-  grafana:
-    image: grafana/grafana:11.4.0
-    environment:
-      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
-      GF_USERS_ALLOW_SIGN_UP: "false"
-    volumes:
-      - grafana-data:/var/lib/grafana
-      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
-    ports: ["3000:3000"]
-    restart: unless-stopped
+      LLM_PROVIDER: ${LLM_PROVIDER:-fake}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
 
 volumes:
   postgres-data:
-  prometheus-data:
-  grafana-data:

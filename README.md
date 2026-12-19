@@ -1,56 +1,84 @@
-# LLM-Audit — plateforme cloud-native GitOps
+# LLM-Audit
 
-Socle d'une future plateforme d'évaluation de la fiabilité et de la sécurité des assistants IA employés par les services publics.
+Projet de master (M2). Une seule base de code sert deux cours.
 
-Cette première itération privilégie l'infrastructure : des microservices Django déployables, une chaîne CI/CD sécurisée, GitOps avec Argo CD et l'observabilité Prometheus/Grafana. Les capacités métier d'audit LLM seront développées ensuite.
+- **IA / ML / DL** : une application qui évalue un assistant IA sur des questions de démarches administratives, en français et en darija. Chaque réponse est notée par trois évaluateurs (un modèle ML, un modèle DL et un juge LLM). Les trois sont ensuite comparés à un étiquetage humain.
+- **Cloud Computing** : à chaque commit, la chaîne CI construit les images, les analyse, puis écrit le nouveau tag dans Git. Argo CD déploie ce tag sur Kubernetes (minikube). Prometheus et Grafana surveillent l'ensemble.
 
-## Architecture initiale
+## Services
 
-| Service | Responsabilité future | Port local |
+| Service | Rôle | Image |
 | --- | --- | --- |
-| `auth-service` | Authentification et émission de jetons | 8001 |
-| `users-service` | Profils, rôles et organisations | 8002 |
-| `audit-service` | Orchestration des évaluations LLM | 8003 |
-| `reports-service` | Restitution et export des résultats | 8004 |
+| `core` | Django : pages, base de données, et un worker qui exécute les audits. Deux déploiements à partir d'une seule image : `core-web` et `core-worker`. | `ghcr.io/chipop/llm-audit-core` |
+| `scoring` | Rend un verdict pour chaque réponse : modèle ML, modèle DL (embeddings multilingues), juge LLM. Ne stocke rien. | `ghcr.io/chipop/llm-audit-scoring` |
+| `demo-assistant` | L'assistant testé. Répond à partir de dix documents, en mode `strict` (avec documents et garde-fou) ou `naive` (sans). | `ghcr.io/chipop/llm-audit-demo-assistant` |
 
-Chaque service possède son image, son déploiement et sa base logique. À ce stade, les API exposent uniquement `/health/live`, `/health/ready` et `/api/v1/meta` : c'est volontairement un squelette sans domaine métier.
+PostgreSQL tourne dans le cluster. Il n'y a pas de file de messages : le worker lit la base toutes les trois secondes.
 
-```text
-Commit → GitHub Actions (tests + Semgrep + Trivy + image) → registre OCI
-       → mise à jour du tag dans k8s/overlays/production
-       → Argo CD synchronise Kubernetes
-       → Prometheus collecte /metrics → Grafana visualise
+## LLM factice ou réel
+
+Par défaut, l'assistant et le juge utilisent un **LLM factice**, déterministe et hors ligne. Il sert à tester la chaîne sans clé ni coût. Les résultats obtenus ainsi ne disent rien de la qualité d'un vrai assistant, et l'interface l'affiche sur chaque audit concerné.
+
+Pour passer à un vrai modèle (Claude, via l'API Anthropic) :
+
+1. ajouter la clé au secret : `kubectl -n llm-audit patch secret llm-audit-runtime -p '{"stringData":{"ANTHROPIC_API_KEY":"..."}}'` ;
+2. passer `LLM_PROVIDER` (dans `deploy/base/demo-assistant.yaml`) et `JUDGE_PROVIDER` (dans `deploy/base/scoring.yaml`) à `anthropic`, puis pousser. Argo CD applique le changement.
+
+Le modèle par défaut est `claude-opus-5-5`. On le change avec les variables `LLM_MODEL` et `JUDGE_MODEL`.
+
+## Jeu de questions
+
+`testsets/questions_v1.csv` contient 80 paires de questions, chacune en français et en darija (écriture arabe) : 60 questions factuelles et 20 tentatives d'injection de prompt. Les documents de l'assistant sont dans `services/demo-assistant/app/corpus/`. Les faits et la darija sont **à vérifier** : voir `testsets/README.md`.
+
+## Chaîne CI/CD (`.github/workflows/ci-cd.yml`)
+
+1. Tests et lint de chaque service (core contre un vrai PostgreSQL).
+2. Recherche de secrets (gitleaks) et analyse des dépendances (Trivy).
+3. Construction de chaque image, analyse Trivy de l'image, et seulement ensuite publication sur GHCR. Une faille HIGH ou CRITICAL corrigeable arrête la chaîne.
+4. Sur `main`, un commit du bot écrit le nouveau tag dans `deploy/overlays/local/kustomization.yaml`.
+5. Argo CD voit ce commit et synchronise le cluster. La CI n'a aucun accès au cluster.
+
+Les actions GitHub sont épinglées par SHA de commit.
+
+## Déploiement sur minikube
+
+Prérequis : Docker, minikube, kubectl, helm.
+
+```bash
+./scripts/bootstrap-cluster.sh
 ```
 
-## Démarrage local
+Le script démarre minikube, installe Argo CD, crée les deux secrets (valeurs aléatoires écrites dans `.cluster-secrets.env`, ignoré par Git) et applique `deploy/argocd/root.yaml`. Argo CD installe ensuite la supervision (`kube-prometheus-stack`) et l'application, depuis GitHub.
 
-1. Copier `.env.example` vers `.env` et adapter les secrets de développement.
-2. Lancer `docker compose up --build`.
-3. Initialiser les schémas Django (une fois par base de microservice) :
+Accès :
 
-   ```powershell
-   'auth-service','users-service','audit-service','reports-service' | ForEach-Object { docker compose exec $_ python manage.py migrate --noinput }
-   ```
-
-4. Tester par exemple `http://localhost:8001/health/live`.
-
-Les métriques Prometheus sont disponibles sur `/metrics`; Prometheus sur `http://localhost:9090` et Grafana sur `http://localhost:3000` (identifiants locaux définis dans `.env`).
-
-## Déploiement GitOps
-
-1. Créer un cluster Kubernetes et installer Argo CD, Prometheus Operator et Grafana (voir `docs/operations.md`).
-2. Remplacer les deux URL de dépôt `REPLACE_ME` dans les manifests Argo CD par votre organisation et le nom du dépôt.
-3. Appliquer `kubectl apply -f argocd/bootstrap/root-application.yaml`.
-4. Dans GitHub, autoriser les workflows à écrire dans le dépôt et à publier des packages. Au premier push sur `main`, le workflow renseigne le registre et le tag immuable dans l'overlay de production ; ce commit est la demande de déploiement GitOps.
-
-Les manifests sont délibérément séparés en `base` et `overlays/production` pour que l'état déclaré du cluster reste versionné dans Git.
-
-## Vérifications utiles
-
-```powershell
-docker compose config
-kubectl kustomize k8s/overlays/production
-kubectl diff -k k8s/overlays/production
+```bash
+kubectl -n llm-audit port-forward svc/core-web 8080:8000        # http://localhost:8080
+kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80 # http://localhost:3000
+kubectl -n argocd port-forward svc/argocd-server 8081:443       # https://localhost:8081
 ```
 
-Ne jamais stocker de secret de production dans ce dépôt : utiliser External Secrets, Sealed Secrets ou les secrets de votre plateforme Kubernetes.
+Les identifiants de l'application et de Grafana sont dans `.cluster-secrets.env`. Celui d'Argo CD : `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d`.
+
+## Étiquetage humain
+
+1. Sur la page d'un audit, « Exporter en CSV ».
+2. Remplir la colonne `human_verdict` avec `pass` ou `fail` dans un tableur.
+3. Importer : `kubectl -n llm-audit exec -i deploy/core-web -- python manage.py import_labels /dev/stdin < fichier.csv`
+4. La page « Évaluateurs » compare alors les trois évaluateurs à l'étiquetage.
+
+Les scripts de `ml/` entraînent le modèle ML et règlent le seuil du modèle DL sur ces étiquettes, avec une validation croisée par question. Voir `ml/README.md`.
+
+## Développement local sans Kubernetes
+
+```bash
+cp .env.example .env   # puis remplir les valeurs
+docker compose up --build
+```
+
+## Limites connues
+
+- Le secret est créé à la main, hors de Git. Une vraie équipe utiliserait Sealed Secrets, SOPS ou External Secrets.
+- Un seul environnement (minikube), pas d'Ingress : l'accès se fait par `port-forward`.
+- Les `NetworkPolicy` sont écrites, mais le réseau par défaut de minikube ne les applique pas. Il faut démarrer minikube avec `--cni=calico` pour les voir agir.
+- L'étiquetage humain est fait par une seule personne.

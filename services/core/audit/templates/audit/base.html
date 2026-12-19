@@ -1,0 +1,30 @@
+{% load static %}<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% if refresh %}<meta http-equiv="refresh" content="5">{% endif %}
+  <title>{% block title %}LLM-Audit{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'audit/app.css' %}">
+</head>
+<body>
+  {% if user.is_authenticated %}
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="logo" href="{% url 'audit:list' %}">LLM-Audit</a>
+      <nav class="nav">
+        <a href="{% url 'audit:list' %}" class="{% if nav == 'audits' %}active{% endif %}">Audits</a>
+        <a href="{% url 'audit:evaluators' %}" class="{% if nav == 'evaluateurs' %}active{% endif %}">Évaluateurs</a>
+      </nav>
+      <form method="post" action="{% url 'logout' %}" class="logout">
+        {% csrf_token %}
+        <button type="submit" class="link-button">Déconnexion</button>
+      </form>
+    </div>
+  </header>
+  {% endif %}
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

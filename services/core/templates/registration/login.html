@@ -1,0 +1,22 @@
+{% extends "audit/base.html" %}
+{% block title %}Connexion · LLM-Audit{% endblock %}
+{% block content %}
+<div class="login-wrap">
+  <form method="post" class="card login-card">
+    {% csrf_token %}
+    <div class="logo login-logo">LLM-Audit</div>
+    <p class="muted center">Évaluer un assistant IA</p>
+    {% if form.errors %}<p class="error">Identifiant ou mot de passe incorrect.</p>{% endif %}
+    <div class="field">
+      <label for="id_username">Identifiant</label>
+      <input type="text" name="username" id="id_username" autofocus autocomplete="username" required>
+    </div>
+    <div class="field">
+      <label for="id_password">Mot de passe</label>
+      <input type="password" name="password" id="id_password" autocomplete="current-password" required>
+    </div>
+    <input type="hidden" name="next" value="{{ next }}">
+    <button type="submit" class="btn btn-primary block-btn">Se connecter</button>
+  </form>
+</div>
+{% endblock %}
