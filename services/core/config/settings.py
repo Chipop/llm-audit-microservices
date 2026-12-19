@@ -36,6 +36,9 @@ if not ALLOWED_HOSTS:
         ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver"]
     else:
         raise ImproperlyConfigured("DJANGO_ALLOWED_HOSTS est obligatoire.")
+# Kubernetes probes and Prometheus call the pod by its own IP address.
+if os.environ.get("POD_IP"):
+    ALLOWED_HOSTS.append(os.environ["POD_IP"])
 
 CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS")
 

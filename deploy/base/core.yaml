@@ -48,6 +48,9 @@ spec:
           image: ghcr.io/chipop/llm-audit-core
           ports:
             - {name: http, containerPort: 8000}
+          env:
+            - name: POD_IP
+              valueFrom: {fieldRef: {fieldPath: status.podIP}}
           envFrom:
             - configMapRef: {name: core-config}
             - secretRef: {name: llm-audit-runtime}
