@@ -99,7 +99,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(django_http_responses_total_by_status_total{namespace=\"llm-audit\",status=~\"5..\"}[5m])) / clamp_min(sum(rate(django_http_responses_total_by_status_total{namespace=\"llm-audit\"}[5m])),1e-9)",
+          "expr": "(sum(rate(django_http_responses_total_by_status_total{namespace=\"llm-audit\",status=~\"5..\"}[5m])) or vector(0)) / clamp_min(sum(rate(django_http_responses_total_by_status_total{namespace=\"llm-audit\"}[5m])),1e-9)",
           "legendFormat": ""
         }
       ],
@@ -302,7 +302,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(audit_runs_total{status=\"done\"}[24h]))",
+          "expr": "round(sum(increase(audit_runs_total{status=\"done\"}[24h])) or vector(0))",
           "legendFormat": ""
         }
       ],
@@ -329,7 +329,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(audit_runs_total{status=\"failed\"}[24h]))",
+          "expr": "round(sum(increase(audit_runs_total{status=\"failed\"}[24h])) or vector(0))",
           "legendFormat": ""
         }
       ],
@@ -383,7 +383,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(scoring_errors_total[1h]))",
+          "expr": "round(sum(increase(scoring_errors_total[1h])) or vector(0))",
           "legendFormat": ""
         }
       ],
