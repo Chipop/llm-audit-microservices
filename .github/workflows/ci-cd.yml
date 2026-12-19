@@ -28,7 +28,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: {python-version: ${{ env.PYTHON_VERSION }}}
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
       - run: pip install -r requirements.txt
       - run: ruff check .
       - run: pytest -q
@@ -100,7 +101,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-        with: {token: ${{ secrets.GITHUB_TOKEN }}}
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
       - name: Update production image references
         env:
           IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}
