@@ -55,6 +55,8 @@ def _run_one(scorer, req: ScoreRequest) -> ScorerResult:
             latency_ms=0,
             cost_usd=round(out.cost_usd, 8),
             version=scorer.version,
+            similarity=out.similarity,
+            provider=getattr(scorer, "provider", ""),
         )
     except Exception as exc:  # un scorer en échec ne doit pas faire échouer la requête
         metrics.ERRORS.labels(name).inc()
@@ -67,6 +69,8 @@ def _run_one(scorer, req: ScoreRequest) -> ScorerResult:
             latency_ms=0,
             cost_usd=0.0,
             version=getattr(scorer, "version", "inconnue"),
+            provider=getattr(scorer, "provider", ""),
+            error=f"{type(exc).__name__}: {str(exc)[:200]}",
         )
     elapsed = time.perf_counter() - start
     metrics.SECONDS.labels(name).observe(elapsed)

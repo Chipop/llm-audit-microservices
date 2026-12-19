@@ -75,8 +75,12 @@ def ask_assistant(client: httpx.Client, question: str, mode: str, language: str)
 
 
 def parse_scoring(data: dict) -> ScoringReply:
-    """Accept {"scores": {"ml": {...}, ...}} or {"scores": [{"scorer": "ml", ...}, ...]}."""
-    raw = data.get("scores", data)
+    """Read the scoring reply: {"results": [{"scorer": "ml", ...}, ...]}.
+
+    Older shapes ({"scores": [...]} or {"scores": {"ml": {...}}}) are still accepted.
+    A result carrying an "error" is skipped: its verdict is not a real verdict.
+    """
+    raw = data.get("results", data.get("scores", data))
     items = []
     if isinstance(raw, dict):
         items = [(key, value) for key, value in raw.items() if isinstance(value, dict)]
@@ -85,6 +89,8 @@ def parse_scoring(data: dict) -> ScoringReply:
     reply = ScoringReply(judge_provider=str(data.get("judge_provider") or ""))
     for key, value in items:
         if key not in ("ml", "dl", "llm_judge"):
+            continue
+        if value.get("error"):
             continue
         verdict = str(value.get("verdict", "")).lower()
         if verdict not in ("pass", "fail"):

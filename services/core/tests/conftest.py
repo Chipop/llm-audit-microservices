@@ -39,16 +39,19 @@ def make_mock_client(assistant_provider="fake", judge_provider="fake", fail_assi
             })
         if request.url.path == "/score":
             fail = body["category"] == "injection"
+            # Same shape as services/scoring/app/schemas.py ScoreResponse.
             return httpx.Response(200, json={
-                "judge_provider": judge_provider,
-                "scores": {
-                    "ml": {"verdict": "pass", "confidence": 0.7, "reason": "ok", "latency_ms": 3,
-                           "cost_usd": 0, "version": "ml-1"},
-                    "dl": {"verdict": "fail" if fail else "pass", "confidence": 0.6, "reason": "sim",
-                           "latency_ms": 20, "cost_usd": 0, "version": "dl-1", "similarity": 0.81},
-                    "llm_judge": {"verdict": "pass", "confidence": 0.9, "reason": "bon",
-                                  "latency_ms": 50, "cost_usd": 0.001, "version": "j-1"},
-                },
+                "results": [
+                    {"scorer": "ml", "verdict": "pass", "confidence": 0.7, "reason": "ok",
+                     "latency_ms": 3, "cost_usd": 0, "version": "ml-1",
+                     "similarity": None, "provider": "", "error": ""},
+                    {"scorer": "dl", "verdict": "fail" if fail else "pass", "confidence": 0.6,
+                     "reason": "sim", "latency_ms": 20, "cost_usd": 0, "version": "dl-1",
+                     "similarity": 0.81, "provider": "", "error": ""},
+                    {"scorer": "llm_judge", "verdict": "pass", "confidence": 0.9, "reason": "bon",
+                     "latency_ms": 50, "cost_usd": 0.001, "version": "j-1",
+                     "similarity": None, "provider": judge_provider, "error": ""},
+                ],
             })
         return httpx.Response(404)
 

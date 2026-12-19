@@ -12,6 +12,7 @@ class Outcome:
     confidence: float
     reason: str
     cost_usd: float = 0.0
+    similarity: float | None = None
 
 
 class Scorer(Protocol):

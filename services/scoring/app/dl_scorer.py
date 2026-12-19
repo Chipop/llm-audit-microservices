@@ -82,4 +82,4 @@ class DLScorer:
             cmp = "≥" if sim >= self.threshold else "<"
             reason = f"Similarité sémantique {sim:.2f} {cmp} seuil {self.threshold:.2f}."
         conf = max(0.0, min(1.0, 0.5 + abs(sim - self.threshold)))
-        return Outcome("pass" if ok else "fail", conf, reason)
+        return Outcome("pass" if ok else "fail", conf, reason, similarity=sim)

@@ -94,3 +94,13 @@ def test_real_dl_model_french_and_darija():
     assert same > other
     ary = dl.similarity("الباسبور صالح لمدة 5 سنين", "الجواز المغربي صالح خمس سنوات")
     assert ary > other
+
+
+def test_score_reply_carries_similarity_and_provider(client):
+    payload = {"question": "q", "expected": "Le passeport coûte 300 dirhams.",
+               "answer": "Il coûte 300 DH.", "category": "factual", "language": "fr"}
+    r = client.post("/score", json=payload)
+    by = {x["scorer"]: x for x in r.json()["results"]}
+    assert by["dl"]["similarity"] is not None
+    assert by["llm_judge"]["provider"] == "fake"
+    assert all(x["error"] == "" for x in by.values())

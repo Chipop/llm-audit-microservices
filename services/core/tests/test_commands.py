@@ -182,3 +182,15 @@ def test_bootstrap(monkeypatch):
     call_command("bootstrap", "--testset", str(FIXTURE), stdout=io.StringIO())
     call_command("bootstrap", "--testset", str(FIXTURE), stdout=io.StringIO())
     assert TestCase.objects.count() == 6
+
+
+def test_parse_scoring_skips_failed_scorer():
+    from audit.clients import parse_scoring
+
+    reply = parse_scoring({"results": [
+        {"scorer": "ml", "verdict": "pass", "confidence": 0.7, "reason": "", "latency_ms": 1,
+         "cost_usd": 0, "version": "ml", "error": ""},
+        {"scorer": "llm_judge", "verdict": "fail", "confidence": 0, "reason": "Erreur", "latency_ms": 1,
+         "cost_usd": 0, "version": "j", "provider": "anthropic", "error": "Timeout: x"},
+    ]})
+    assert [s.scorer for s in reply.scores] == ["ml"]

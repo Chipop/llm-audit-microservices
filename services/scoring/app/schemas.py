@@ -25,6 +25,9 @@ class ScorerResult(BaseModel):
     latency_ms: int
     cost_usd: float
     version: str
+    similarity: float | None = None  # DL only: cosine similarity, for threshold tuning
+    provider: str = ""  # LLM judge only: fake or anthropic
+    error: str = ""  # set when the scorer failed: the verdict is then not a real verdict
 
 
 class ScoreResponse(BaseModel):
