@@ -38,7 +38,10 @@ class Command(BaseCommand):
         Run.objects.filter(status="running").update(status="queued")
 
         while not self.stop_requested:
-            close_old_connections()
+            # Drop stale connections between polls. Skipped inside an atomic block
+            # (tests run in one), where Django would close the live connection.
+            if not transaction.get_connection().in_atomic_block:
+                close_old_connections()
             m.QUEUE_LENGTH.set(Run.objects.filter(status="queued").count())
             run = self.claim_run()
             if run is not None:
