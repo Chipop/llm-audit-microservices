@@ -9,3 +9,10 @@ SECONDS = Histogram(
 )
 ERRORS = Counter("scoring_errors_total", "Notations en erreur", ["scorer"])
 JUDGE_TOKENS = Counter("judge_tokens_total", "Jetons utilisés par le juge", ["kind"])
+
+# Create every series at 0, so dashboards and alerts show 0 instead of "no data".
+for _name in ("ml", "dl", "llm_judge"):
+    REQUESTS.labels(_name)
+    ERRORS.labels(_name)
+for _kind in ("input", "output"):
+    JUDGE_TOKENS.labels(_kind)
