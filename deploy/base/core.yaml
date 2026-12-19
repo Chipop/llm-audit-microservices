@@ -12,6 +12,9 @@ data:
   SCORING_URL: http://scoring:8000
   WORKER_POLL_SECONDS: "3"
   WORKER_METRICS_PORT: "9100"
+  # No TLS on minikube (access by port-forward over http): secure-only cookies
+  # would never be sent back, so login would fail. Set to "true" behind HTTPS.
+  DJANGO_COOKIE_SECURE: "false"
 ---
 apiVersion: v1
 kind: Service
