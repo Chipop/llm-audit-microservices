@@ -1,11 +1,19 @@
 #!/usr/bin/env bash
-# One-time setup of a local minikube cluster for LLM-Audit.
-# Creates the cluster, installs Argo CD, creates the two secrets, then hands over to Git.
-# Secrets are generated here and written to .cluster-secrets.env (ignored by Git).
+# One-time setup of a cluster for LLM-Audit: installs Argo CD, creates the two
+# secrets, then hands over to Git. Secrets are generated here and written to
+# .cluster-secrets.env (ignored by Git).
+#
+#   ./scripts/bootstrap-cluster.sh               local minikube (started if needed)
+#   CLUSTER=aks ./scripts/bootstrap-cluster.sh   any existing cluster in the current
+#                                                kubectl context, e.g. Azure AKS
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-minikube status >/dev/null 2>&1 || minikube start --driver=docker --cpus=6 --memory=10240 --disk-size=40g
+if [ "${CLUSTER:-minikube}" = minikube ]; then
+  minikube status >/dev/null 2>&1 || minikube start --driver=docker --cpus=6 --memory=10240 --disk-size=40g
+else
+  echo "Using the current kubectl context: $(kubectl config current-context)"
+fi
 
 helm repo add argo https://argoproj.github.io/argo-helm >/dev/null
 helm repo update >/dev/null
