@@ -56,6 +56,12 @@ variable "admin_cidrs" {
   }
 }
 
+variable "public_web" {
+  description = "Open HTTP/HTTPS to the internet, give the public IP a DNS name and run Traefik in k3s."
+  type        = bool
+  default     = false
+}
+
 variable "k3s_version" {
   description = "k3s release installed at first boot."
   type        = string

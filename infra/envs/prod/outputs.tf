@@ -9,3 +9,7 @@ output "admin_username" {
 output "ssh" {
   value = module.vm.ssh
 }
+
+output "fqdn" {
+  value = module.vm.fqdn
+}

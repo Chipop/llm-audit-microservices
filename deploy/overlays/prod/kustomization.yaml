@@ -5,6 +5,28 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../../base
+  - ingress.yaml
+# Public address: Django must accept its host name, trust it for CSRF, and send
+# cookies over HTTPS only. Logging in through kubectl port-forward (plain HTTP)
+# no longer works on prod: use the public address.
+patches:
+  - target: {kind: ConfigMap, name: core-config}
+    patch: |-
+      - op: replace
+        path: /data/DJANGO_ALLOWED_HOSTS
+        value: "llm-audit-prod.spaincentral.cloudapp.azure.com,localhost,127.0.0.1,core-web,core-web.llm-audit.svc"
+      - op: replace
+        path: /data/CSRF_TRUSTED_ORIGINS
+        value: "https://llm-audit-prod.spaincentral.cloudapp.azure.com"
+      - op: replace
+        path: /data/DJANGO_COOKIE_SECURE
+        value: "true"
+  # Pods read core-config only at start: bump this value whenever it changes.
+  - target: {kind: Deployment, name: "core-(web|worker)"}
+    patch: |-
+      - op: add
+        path: /spec/template/metadata/annotations
+        value: {llm-audit/core-config: "public-web-1"}
 images:
   - name: ghcr.io/chipop/llm-audit-core
     newTag: 12782f7dc347e7dc975eeddec74be588df2e5bbb

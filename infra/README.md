@@ -7,7 +7,7 @@ Deux VM Linux, `llm-audit-dev` et `llm-audit-prod`, dans le groupe de ressources
 | `bootstrap/` | Compte de stockage qui garde l'état des environnements | local (`terraform.tfstate`, ignoré par Git) |
 | `modules/k3s-vm/` | Réseau, pare-feu (SSH seulement, depuis vos adresses), IP publique, VM Ubuntu Minimal avec swap et k3s installés au premier démarrage | — |
 | `envs/dev/` | La VM dev, éteinte chaque soir à 20:00 (heure du Maroc) | `dev.tfstate` dans le stockage |
-| `envs/prod/` | La VM prod, toujours allumée | `prod.tfstate` dans le stockage |
+| `envs/prod/` | La VM prod, toujours allumée, publique en HTTPS (`public_web = true`) | `prod.tfstate` dans le stockage |
 
 Ce qui tourne dans les clusters (Argo CD, l'application, la supervision) n'est pas géré ici : `scripts/bootstrap-cluster.sh` installe Argo CD, puis Argo CD applique `deploy/`.
 
@@ -71,6 +71,18 @@ CLUSTER=vm ENV=dev ./scripts/bootstrap-cluster.sh
 Même chose pour `prod`. Le premier démarrage (swap, k3s) prend quelques minutes ; `vm-connect.sh` l'attend. Le script de bootstrap refuse de s'exécuter si le contexte `kubectl` n'est pas `llm-audit-<env>`. Les mots de passe de chaque environnement sont dans `.cluster-secrets-<env>.env` (ignoré par Git).
 
 L'API Kubernetes (port 6443) n'est jamais ouverte sur Internet : `vm-connect.sh` ouvre un tunnel SSH vers `127.0.0.1:16443` (dev) ou `127.0.0.1:26443` (prod). Après un redémarrage de votre machine ou de la VM, relancer `./scripts/vm-connect.sh <env>`.
+
+## Accès public (prod)
+
+`public_web = true` (prod seulement) :
+
+- l'IP publique reçoit le nom gratuit `llm-audit-prod.spaincentral.cloudapp.azure.com` ;
+- le pare-feu ouvre 80 et 443 à tout Internet (SSH reste limité à `admin_cidrs`) ;
+- k3s active Traefik et ServiceLB, qui écoutent sur 80 et 443 de la VM ;
+- Traefik obtient un certificat Let's Encrypt (défi TLS-ALPN sur 443) et redirige HTTP vers HTTPS (`deploy/argocd/envs/prod/traefik-config.yaml`) ;
+- l'Ingress `deploy/overlays/prod/ingress.yaml` publie seulement l'application. Grafana, Prometheus et Argo CD restent privés.
+
+Sur une VM existante, Terraform change la configuration de k3s par une *run command* (`k3s-config`), qui redémarre k3s ; les conteneurs continuent de tourner. Django n'accepte plus de connexion par `port-forward` en prod (cookies HTTPS seulement) : utiliser l'adresse publique.
 
 ## Exploitation
 

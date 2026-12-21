@@ -60,6 +60,8 @@ Réglage à faire une fois dans GitHub (Settings > Environments > `production`) 
 
 ## Déploiement sur Azure (VM k3s)
 
+Application en production : **https://llm-audit-prod.spaincentral.cloudapp.azure.com** (identifiants dans `.cluster-secrets-prod.env`).
+
 Voir [`infra/README.md`](infra/README.md) : Terraform crée deux VM Linux (`llm-audit-dev`, `llm-audit-prod`) dans le groupe `academique`, chacune avec k3s, un Kubernetes à un nœud. `./scripts/vm-connect.sh <env>` relie `kubectl` à une VM par un tunnel SSH, puis `CLUSTER=vm ENV=<env> ./scripts/bootstrap-cluster.sh` y installe Argo CD.
 
 Les actions GitHub sont épinglées par SHA de commit.
@@ -103,7 +105,7 @@ docker compose up --build
 ## Limites connues
 
 - Le secret est créé à la main, hors de Git. Une vraie équipe utiliserait Sealed Secrets, SOPS ou External Secrets.
-- Pas d'Ingress : l'accès se fait par `port-forward`, en local comme sur les VM (par le tunnel SSH).
+- Seule la prod est publique (https://llm-audit-prod.spaincentral.cloudapp.azure.com). Ailleurs, et pour Grafana, Prometheus et Argo CD partout, l'accès se fait par `port-forward` (par le tunnel SSH sur les VM).
 - Les `NetworkPolicy` sont écrites, mais le réseau par défaut de minikube ne les applique pas. Il faut démarrer minikube avec `--cni=calico` pour les voir agir.
 - L'étiquetage humain est fait par une seule personne.
 - Sur Azure, chaque environnement est une seule VM de 8 Gio : pas de haute disponibilité.

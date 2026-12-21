@@ -1,0 +1,14 @@
+write-kubeconfig-mode: "0600"
+# Kubernetes Secrets encrypted at rest in the k3s datastore.
+secrets-encryption: true
+%{ if public_web ~}
+# Public web: Traefik (Ingress, HTTPS) and ServiceLB (binds ports 80 and 443 on the VM).
+%{ else ~}
+# No public web: no Ingress (access by SSH tunnel and port-forward), save their memory.
+disable:
+  - traefik
+  - servicelb
+%{ endif ~}
+kubelet-arg:
+  # Swap: a safety margin for the OS and k3s itself.
+  - "fail-swap-on=false"

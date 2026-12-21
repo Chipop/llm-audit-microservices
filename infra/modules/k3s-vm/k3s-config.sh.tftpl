@@ -1,0 +1,18 @@
+#!/bin/sh
+# Installed by Terraform (run command): keeps /etc/rancher/k3s/config.yaml in step
+# with Terraform on an existing VM (cloud-init only writes it at first boot), and
+# restarts k3s when it changed. Running containers keep running during the restart.
+set -eu
+new=$(mktemp)
+cat > "$new" <<'CONFIG'
+${k3s_config}
+CONFIG
+if cmp -s "$new" /etc/rancher/k3s/config.yaml; then
+  echo "k3s config unchanged"
+  rm -f "$new"
+  exit 0
+fi
+install -m 600 "$new" /etc/rancher/k3s/config.yaml
+rm -f "$new"
+systemctl restart k3s
+echo "k3s config updated, k3s restarted"
