@@ -17,7 +17,7 @@ write_files:
         - traefik
         - servicelb
       kubelet-arg:
-        # Swap is there for the OS and k3s itself on a 4 GiB VM.
+        # Swap: a safety margin for the OS and k3s itself.
         - "fail-swap-on=false"
   - path: /etc/sysctl.d/90-llm-audit.conf
     content: |

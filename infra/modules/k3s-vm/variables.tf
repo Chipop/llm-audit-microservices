@@ -19,9 +19,9 @@ variable "location" {
 }
 
 variable "vm_size" {
-  description = "Standard_B2ls_v2: 2 vCPU, 4 GiB, the cheapest x64 size with 4 GiB offered to Azure for Students in spaincentral."
+  description = "Standard_B2as_v2: 2 vCPU, 8 GiB, offered to Azure for Students in spaincentral. 4 GiB (Standard_B2ls_v2) thrashes swap once the full stack runs."
   type        = string
-  default     = "Standard_B2ls_v2"
+  default     = "Standard_B2as_v2"
 }
 
 variable "os_disk_size_gb" {

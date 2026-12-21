@@ -15,30 +15,27 @@ Ce qui tourne dans les clusters (Argo CD, l'application, la supervision) n'est p
 
 | Élément | Choix | Pourquoi | Prix (Spain Central) |
 | --- | --- | --- | --- |
-| VM | `Standard_B2ls_v2` : 2 vCPU, 4 Gio | La taille x64 de 4 Gio la moins chère proposée à l'abonnement Azure for Students dans cette région (sauf zone 2) | 33,29 $/mois allumée en continu |
+| VM | `Standard_B2as_v2` : 2 vCPU, 8 Gio | La taille de 8 Gio proposée à l'abonnement Azure for Students dans cette région (sauf zone 2). 4 Gio ne suffit pas (voir plus bas) | 71,39 $/mois allumée en continu |
 | Système | Ubuntu 24.04 LTS Minimal | Pas de licence, image plus petite que la version serveur | 0 $ |
 | Disque | HDD standard (`Standard_LRS`), 30 Go | Le type le moins cher. Azure refuse un disque plus petit que l'image (30 Go pour Ubuntu) ; 20 et 30 Go sont facturés au même palier de 32 Go | 1,54 $/mois |
 | IP publique | Standard, statique | Nécessaire pour SSH | 3,65 $/mois |
 | Pare-feu, réseau, arrêt automatique | — | L'arrêt automatique d'Azure (DevTest Labs) n'existe pas en Spain Central : la VM dev se désalloue elle-même (voir Exploitation) | 0 $ |
 
-Total : environ **38,50 $/mois pour prod**. Dev ne paie la VM que lorsqu'elle est allumée : à 9 h par jour en semaine, environ **14 $/mois**. Le disque et l'IP restent facturés quand une VM est éteinte.
+Total : environ **76,60 $/mois pour prod**. Dev ne paie la VM que lorsqu'elle est allumée : à 9 h par jour en semaine, environ **24 $/mois**. Le disque et l'IP restent facturés quand une VM est éteinte.
 
 Une VM éteinte par l'arrêt automatique ne redémarre pas seule : `az vm start -g academique -n llm-audit-dev`.
 
 Pour passer au SSD si le disque est trop lent : `os_disk_type = "StandardSSD_LRS"` (2,40 $/mois).
 
-### Mémoire : 4 Gio est juste
+### Mémoire : pourquoi 8 Gio
 
-La pile complète (k3s, Argo CD, Prometheus et Grafana, PostgreSQL, les trois services dont deux chargent un modèle d'embedding) utilise environ 4 Gio. Ce qui a été fait pour tenir :
+La pile complète (k3s, Argo CD, Prometheus et Grafana, PostgreSQL, les trois services dont deux chargent un modèle d'embedding d'environ 650 Mo chacun) dépasse 4 Gio.
 
-- k3s sans Traefik ni ServiceLB (pas d'Ingress pour l'instant) ;
-- Argo CD sans Dex, notifications ni ApplicationSet ;
-- Prometheus limité à 768 Mio et 2 Go de données ;
-- 2 Gio de swap pour le système et k3s.
+Constaté sur dev en 4 Gio (`Standard_B2ls_v2`, 21/12/2026) : la mémoire disponible tombe sous 800 Mo, le swap sur le HDD sature le disque (file d'attente ≈ 65) et la VM ne répond plus, ni l'API Kubernetes ni SSH. Aucun pod n'est `OOMKilled` et le CPU n'est pas en cause (crédits B-series intacts) : tout ralentit jusqu'à s'arrêter. D'où 8 Gio.
 
-Constaté sur dev (21/12/2026) : avec toute la pile démarrée, la mémoire disponible tombe sous 800 Mo, le swap sur le HDD sature le disque (file d'attente ≈ 65) et la VM ne répond plus, ni l'API Kubernetes ni SSH. Aucun pod n'est tué (`OOMKilled`) : tout ralentit jusqu'à s'arrêter. Ce n'est pas le CPU (crédits B-series intacts).
+Ce qui reste en place pour économiser la mémoire et le disque : k3s sans Traefik ni ServiceLB, Argo CD sans Dex, notifications ni ApplicationSet, Prometheus limité à 768 Mio et 2 Go de données, 2 Gio de swap en marge.
 
-Dans ce cas, ou si des pods sont `OOMKilled`, passer à 8 Gio (71,39 $/mois, disponible pour cet abonnement) : `vm_size = "Standard_B2as_v2"` dans `envs/<env>/main.tf`, puis `terraform apply`. La VM est redimensionnée sur place, avec un redémarrage.
+Changer de taille : `vm_size` dans `envs/<env>/main.tf` (ou le défaut du module), puis `terraform apply`. La VM est redimensionnée sur place, avec un redémarrage ; relancer ensuite `./scripts/vm-connect.sh <env>`.
 
 ## Prérequis
 

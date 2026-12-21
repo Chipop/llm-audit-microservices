@@ -106,4 +106,4 @@ docker compose up --build
 - Pas d'Ingress : l'accès se fait par `port-forward`, en local comme sur les VM (par le tunnel SSH).
 - Les `NetworkPolicy` sont écrites, mais le réseau par défaut de minikube ne les applique pas. Il faut démarrer minikube avec `--cni=calico` pour les voir agir.
 - L'étiquetage humain est fait par une seule personne.
-- Sur Azure, chaque environnement est une seule VM de 4 Gio : pas de haute disponibilité, et la mémoire est juste pour toute la pile.
+- Sur Azure, chaque environnement est une seule VM de 8 Gio : pas de haute disponibilité.
