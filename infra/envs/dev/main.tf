@@ -1,11 +1,9 @@
-# Dev: follows main. One node, no SLA, smallest cost.
-module "aks" {
-  source = "../../modules/aks"
+# Dev: follows main. One 4 GiB VM with k3s, powered off every evening.
+module "vm" {
+  source = "../../modules/k3s-vm"
 
   environment         = "dev"
   resource_group_name = var.resource_group_name
-  sku_tier            = "Free"
-  node_vm_size        = "Standard_D4s_v5"
-  node_min_count      = 1
-  node_max_count      = 2
+  admin_cidrs         = var.admin_cidrs
+  auto_shutdown_time  = "2000"
 }

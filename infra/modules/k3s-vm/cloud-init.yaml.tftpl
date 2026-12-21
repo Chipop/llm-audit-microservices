@@ -1,0 +1,30 @@
+#cloud-config
+# First boot only: swap, then k3s as a single-node server.
+packages:
+  - curl
+  # Security updates installed automatically (not always part of the Minimal image).
+  - unattended-upgrades
+
+write_files:
+  - path: /etc/rancher/k3s/config.yaml
+    permissions: "0600"
+    content: |
+      write-kubeconfig-mode: "0600"
+      # Kubernetes Secrets encrypted at rest in the k3s datastore.
+      secrets-encryption: true
+      # No Ingress yet (access by SSH tunnel and port-forward): save their memory.
+      disable:
+        - traefik
+        - servicelb
+      kubelet-arg:
+        # Swap is there for the OS and k3s itself on a 4 GiB VM.
+        - "fail-swap-on=false"
+  - path: /etc/sysctl.d/90-llm-audit.conf
+    content: |
+      vm.swappiness=10
+
+runcmd:
+  - [sh, -c, "fallocate -l ${swap_size_mb}M /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab"]
+  - [sysctl, --system]
+  # install.sh from the same k3s release, which checks the binary's checksum.
+  - [sh, -c, "curl -sfL https://raw.githubusercontent.com/k3s-io/k3s/${k3s_url_tag}/install.sh | INSTALL_K3S_VERSION='${k3s_version}' sh -s - server"]

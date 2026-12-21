@@ -3,7 +3,7 @@
 Projet de master (M2). Une seule base de code sert deux cours.
 
 - **IA / ML / DL** : une application qui évalue un assistant IA sur des questions de démarches administratives, en français et en darija. Chaque réponse est notée par trois évaluateurs (un modèle ML, un modèle DL et un juge LLM). Les trois sont ensuite comparés à un étiquetage humain.
-- **Cloud Computing** : à chaque commit, la chaîne CI construit les images, les analyse, puis écrit le nouveau tag dans Git. Argo CD déploie ce tag sur Kubernetes : minikube en local, AKS (Azure) pour `dev` et `prod`. Prometheus et Grafana surveillent l'ensemble.
+- **Cloud Computing** : à chaque commit, la chaîne CI construit les images, les analyse, puis écrit le nouveau tag dans Git. Argo CD déploie ce tag sur Kubernetes : minikube en local, une VM Azure avec k3s pour `dev` et une pour `prod`. Prometheus et Grafana surveillent l'ensemble.
 
 ## Services
 
@@ -58,9 +58,9 @@ Retour arrière : relancer **Deploy to production** avec une version précédent
 
 Réglage à faire une fois dans GitHub (Settings > Environments > `production`) : *Required reviewers*, et *Deployment branches* limité à `main`.
 
-## Déploiement sur Azure (AKS)
+## Déploiement sur Azure (VM k3s)
 
-Voir [`infra/README.md`](infra/README.md) : Terraform crée les clusters `llm-audit-dev` et `llm-audit-prod` dans le groupe `academique`, puis `CLUSTER=aks ENV=dev ./scripts/bootstrap-cluster.sh` installe Argo CD sur chacun.
+Voir [`infra/README.md`](infra/README.md) : Terraform crée deux VM Linux (`llm-audit-dev`, `llm-audit-prod`) dans le groupe `academique`, chacune avec k3s, un Kubernetes à un nœud. `./scripts/vm-connect.sh <env>` relie `kubectl` à une VM par un tunnel SSH, puis `CLUSTER=vm ENV=<env> ./scripts/bootstrap-cluster.sh` y installe Argo CD.
 
 Les actions GitHub sont épinglées par SHA de commit.
 
@@ -103,6 +103,7 @@ docker compose up --build
 ## Limites connues
 
 - Le secret est créé à la main, hors de Git. Une vraie équipe utiliserait Sealed Secrets, SOPS ou External Secrets.
-- Pas d'Ingress : l'accès se fait par `port-forward`, en local comme sur AKS.
+- Pas d'Ingress : l'accès se fait par `port-forward`, en local comme sur les VM (par le tunnel SSH).
 - Les `NetworkPolicy` sont écrites, mais le réseau par défaut de minikube ne les applique pas. Il faut démarrer minikube avec `--cni=calico` pour les voir agir.
 - L'étiquetage humain est fait par une seule personne.
+- Sur Azure, chaque environnement est une seule VM de 4 Gio : pas de haute disponibilité, et la mémoire est juste pour toute la pile.

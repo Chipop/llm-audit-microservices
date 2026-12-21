@@ -4,9 +4,10 @@
 # file ignored by Git: .cluster-secrets.env (minikube) or .cluster-secrets-<env>.env.
 #
 #   ./scripts/bootstrap-cluster.sh                       local minikube (started if needed)
-#   CLUSTER=aks ENV=dev ./scripts/bootstrap-cluster.sh   the dev AKS cluster made by infra/
-#   CLUSTER=aks ENV=prod ./scripts/bootstrap-cluster.sh  the prod AKS cluster
-# For AKS, the current kubectl context must be llm-audit-<env> (see infra/README.md).
+#   CLUSTER=vm ENV=dev ./scripts/bootstrap-cluster.sh    the dev k3s VM made by infra/
+#   CLUSTER=vm ENV=prod ./scripts/bootstrap-cluster.sh   the prod k3s VM
+# For a VM, run scripts/vm-connect.sh <env> first and export the KUBECONFIG it
+# prints: the current kubectl context must be llm-audit-<env>.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -17,12 +18,12 @@ if [ "${CLUSTER:-minikube}" = minikube ]; then
 else
   case "${ENV:-}" in
     dev|prod) ;;
-    *) echo "Set ENV=dev or ENV=prod with CLUSTER=aks." >&2; exit 1 ;;
+    *) echo "Set ENV=dev or ENV=prod with CLUSTER=vm." >&2; exit 1 ;;
   esac
   context=$(kubectl config current-context)
   if [ "$context" != "llm-audit-${ENV}" ]; then
     echo "The current kubectl context is '$context', not 'llm-audit-${ENV}'. Refusing to install ${ENV} there." >&2
-    echo "Run the get_credentials command from: terraform -chdir=infra/envs/${ENV} output" >&2
+    echo "Run: ./scripts/vm-connect.sh ${ENV}, then export the KUBECONFIG it prints." >&2
     exit 1
   fi
   echo "Using kubectl context ${context}"
@@ -34,7 +35,8 @@ helm repo add argo https://argoproj.github.io/argo-helm >/dev/null
 helm repo update >/dev/null
 helm upgrade --install argocd argo/argo-cd --version 10.20.12 \
   --namespace argocd --create-namespace \
-  --set dex.enabled=false --set notifications.enabled=false --wait
+  --set dex.enabled=false --set notifications.enabled=false \
+  --set applicationSet.replicas=0 --wait
 
 gen() { openssl rand -hex 24; }
 if [ ! -f "$secrets_file" ]; then

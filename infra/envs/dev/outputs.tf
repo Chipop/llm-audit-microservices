@@ -1,7 +1,11 @@
-output "cluster_name" {
-  value = module.aks.cluster_name
+output "public_ip" {
+  value = module.vm.public_ip
 }
 
-output "get_credentials" {
-  value = module.aks.get_credentials
+output "admin_username" {
+  value = module.vm.admin_username
+}
+
+output "ssh" {
+  value = module.vm.ssh
 }

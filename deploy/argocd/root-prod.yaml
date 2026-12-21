@@ -1,5 +1,5 @@
-# Apply once on the prod AKS cluster, through:
-#   CLUSTER=aks ENV=prod ./scripts/bootstrap-cluster.sh
+# Apply once on the prod k3s VM, through:
+#   CLUSTER=vm ENV=prod ./scripts/bootstrap-cluster.sh
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

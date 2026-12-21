@@ -1,4 +1,4 @@
-# The dev AKS cluster. CI rewrites the three newTag values after each green build on main.
+# The dev k3s VM. CI rewrites the three newTag values after each green build on main.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
