@@ -1,5 +1,6 @@
 # https://llm-audit-prod.spaincentral.cloudapp.azure.com -> core-web.
-# Only the web application is public: Grafana, Prometheus and Argo CD stay private.
+# Only the web application is public: Grafana, Prometheus and Argo CD stay private,
+# and so does the application's own /metrics (second Ingress below).
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -16,6 +17,43 @@ spec:
       http:
         paths:
           - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: core-web
+                port:
+                  name: http
+---
+# /metrics (Prometheus format: versions, database and request counters) must not be
+# public. Prometheus scrapes the pod directly inside the cluster, not through
+# Traefik, so it is unaffected. Requests from the internet get 403.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: deny-public
+  namespace: llm-audit
+spec:
+  ipAllowList:
+    # Nobody on the internet: Traefik only lets loopback through.
+    sourceRange: ["127.0.0.1/32"]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: core-web-private-paths
+  namespace: llm-audit
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.tls.certresolver: letsencrypt
+    traefik.ingress.kubernetes.io/router.middlewares: llm-audit-deny-public@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: llm-audit-prod.spaincentral.cloudapp.azure.com
+      http:
+        paths:
+          - path: /metrics
             pathType: Prefix
             backend:
               service:
