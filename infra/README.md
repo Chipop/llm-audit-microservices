@@ -19,7 +19,7 @@ Ce qui tourne dans les clusters (Argo CD, l'application, la supervision) n'est p
 | Système | Ubuntu 24.04 LTS Minimal | Pas de licence, image plus petite que la version serveur | 0 $ |
 | Disque | HDD standard (`Standard_LRS`), 30 Go | Le type le moins cher. Azure refuse un disque plus petit que l'image (30 Go pour Ubuntu) ; 20 et 30 Go sont facturés au même palier de 32 Go | 1,54 $/mois |
 | IP publique | Standard, statique | Nécessaire pour SSH | 3,65 $/mois |
-| Pare-feu, réseau, arrêt automatique | — | — | 0 $ |
+| Pare-feu, réseau, arrêt automatique | — | L'arrêt automatique d'Azure (DevTest Labs) n'existe pas en Spain Central : la VM dev se désalloue elle-même (voir Exploitation) | 0 $ |
 
 Total : environ **38,50 $/mois pour prod**. Dev ne paie la VM que lorsqu'elle est allumée : à 9 h par jour en semaine, environ **14 $/mois**. Le disque et l'IP restent facturés quand une VM est éteinte.
 
@@ -36,7 +36,9 @@ La pile complète (k3s, Argo CD, Prometheus et Grafana, PostgreSQL, les trois se
 - Prometheus limité à 768 Mio et 2 Go de données ;
 - 2 Gio de swap pour le système et k3s.
 
-Si des pods redémarrent pour manque de mémoire (`kubectl get pods -A` affiche `OOMKilled`), passer à 8 Gio (71,39 $/mois, disponible pour cet abonnement) : `vm_size = "Standard_B2as_v2"` dans `envs/<env>/main.tf`, puis `terraform apply`. La VM est redimensionnée sur place, avec un redémarrage.
+Constaté sur dev (21/12/2026) : avec toute la pile démarrée, la mémoire disponible tombe sous 800 Mo, le swap sur le HDD sature le disque (file d'attente ≈ 65) et la VM ne répond plus, ni l'API Kubernetes ni SSH. Aucun pod n'est tué (`OOMKilled`) : tout ralentit jusqu'à s'arrêter. Ce n'est pas le CPU (crédits B-series intacts).
+
+Dans ce cas, ou si des pods sont `OOMKilled`, passer à 8 Gio (71,39 $/mois, disponible pour cet abonnement) : `vm_size = "Standard_B2as_v2"` dans `envs/<env>/main.tf`, puis `terraform apply`. La VM est redimensionnée sur place, avec un redémarrage.
 
 ## Prérequis
 
@@ -76,6 +78,7 @@ L'API Kubernetes (port 6443) n'est jamais ouverte sur Internet : `vm-connect.sh`
 ## Exploitation
 
 - **Accès à l'application** : avec le `KUBECONFIG` de l'environnement, les mêmes `kubectl port-forward` que sur minikube (voir le README principal).
+- **Arrêt automatique (dev)** : un timer systemd sur la VM (`llm-audit-deallocate.timer`, 20:00 `Africa/Casablanca`) appelle l'action ARM *deallocate* avec l'identité managée de la VM, qui n'a de droits que sur elle-même. Désallouée, la VM ne coûte plus que le disque et l'IP. Vérifier : `ssh azureuser@<ip> systemctl list-timers llm-audit-deallocate.timer`. Sur une VM dev qui existait avant ce mécanisme, appliquer en deux fois : `terraform apply -target=module.vm.azurerm_linux_virtual_machine.this`, puis `terraform apply`.
 - **Mise à jour de k3s** : sur la VM, relancer l'installeur avec la nouvelle version (`curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=vX.Y.Z+k3s1 sh -s - server`). Changer `k3s_version` dans Terraform ne touche pas une VM existante : cloud-init ne s'exécute qu'au premier démarrage, et la VM n'est jamais recréée pour ça.
 - **Mises à jour Ubuntu** : les correctifs de sécurité s'installent seuls (`unattended-upgrades`). Un redémarrage reste manuel.
 - **Sauvegarde** : les données de PostgreSQL sont sur le disque de la VM. Avant toute opération risquée : `az snapshot create -g academique -n llm-audit-prod-$(date +%F) --source llm-audit-prod-os`.

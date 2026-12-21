@@ -68,15 +68,19 @@ variable "swap_size_mb" {
 }
 
 variable "auto_shutdown_time" {
-  description = "Daily power-off time, HHMM (e.g. \"2000\"). null: never."
+  description = "Daily deallocation time, HHMM (e.g. \"2000\"). null: never. The VM does not start again by itself."
   type        = string
   default     = null
+  validation {
+    condition     = var.auto_shutdown_time == null || can(regex("^([01][0-9]|2[0-3])[0-5][0-9]$", var.auto_shutdown_time))
+    error_message = "auto_shutdown_time must be HHMM, e.g. \"2000\"."
+  }
 }
 
 variable "auto_shutdown_timezone" {
-  description = "Windows time zone id of auto_shutdown_time."
+  description = "IANA time zone of auto_shutdown_time (systemd timer on the VM)."
   type        = string
-  default     = "Morocco Standard Time"
+  default     = "Africa/Casablanca"
 }
 
 variable "tags" {

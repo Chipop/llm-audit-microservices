@@ -1,0 +1,46 @@
+#!/bin/sh
+# Installed by Terraform (run command). Every day at ${shutdown_time} (${timezone}) the VM
+# deallocates itself through Azure Resource Manager, signed in with its own managed
+# identity. Deallocated: compute billing stops. A plain "shutdown" would not stop it.
+set -eu
+
+cat > /usr/local/bin/llm-audit-deallocate <<'SCRIPT'
+#!/bin/sh
+set -eu
+imds=http://169.254.169.254/metadata
+token=$(curl -sf -H Metadata:true \
+  "$imds/identity/oauth2/token?api-version=2018-02-01&resource=https://management.azure.com/" \
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["access_token"])')
+vm_id=$(curl -sf -H Metadata:true "$imds/instance/compute/resourceId?api-version=2021-02-01&format=text")
+echo "Deallocating $vm_id"
+curl -sf -X POST -H "Authorization: Bearer $token" -H "Content-Length: 0" \
+  "https://management.azure.com$vm_id/deallocate?api-version=2024-07-01"
+SCRIPT
+chmod 755 /usr/local/bin/llm-audit-deallocate
+
+cat > /etc/systemd/system/llm-audit-deallocate.service <<'UNIT'
+[Unit]
+Description=Deallocate this Azure VM (daily auto-shutdown)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/llm-audit-deallocate
+UNIT
+
+cat > /etc/systemd/system/llm-audit-deallocate.timer <<'UNIT'
+[Unit]
+Description=Daily auto-shutdown at ${shutdown_time} ${timezone}
+
+[Timer]
+OnCalendar=*-*-* ${shutdown_time}:00 ${timezone}
+Persistent=false
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable --now llm-audit-deallocate.timer
+systemctl list-timers llm-audit-deallocate.timer --no-pager

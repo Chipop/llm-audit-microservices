@@ -19,6 +19,8 @@ locals {
   name     = "llm-audit-${var.environment}"
   location = coalesce(var.location, data.azurerm_resource_group.this.location)
   tags     = merge({ project = "llm-audit", environment = var.environment }, var.tags)
+
+  auto_shutdown = var.auto_shutdown_time != null
 }
 
 # Shared by every environment and the state storage: read, never created or deleted here.
@@ -126,6 +128,14 @@ resource "azurerm_linux_virtual_machine" "this" {
   # Managed boot diagnostics: enables the serial console if SSH breaks.
   boot_diagnostics {}
 
+  # Only used by the auto-shutdown below, to deallocate itself.
+  dynamic "identity" {
+    for_each = local.auto_shutdown ? [1] : []
+    content {
+      type = "SystemAssigned"
+    }
+  }
+
   tags = local.tags
 
   lifecycle {
@@ -135,17 +145,31 @@ resource "azurerm_linux_virtual_machine" "this" {
   }
 }
 
-# Free Azure schedule that powers the VM off every day (it does not start it again).
-resource "azurerm_dev_test_global_vm_shutdown_schedule" "this" {
-  count                 = var.auto_shutdown_time == null ? 0 : 1
-  virtual_machine_id    = azurerm_linux_virtual_machine.this.id
-  location              = local.location
-  enabled               = true
-  daily_recurrence_time = var.auto_shutdown_time
-  timezone              = var.auto_shutdown_timezone
-  tags                  = local.tags
+# Daily auto-shutdown. Azure's free schedule (Microsoft.DevTestLab/schedules) is not
+# offered in spaincentral and must sit in the VM's region, so the VM does it itself:
+# a systemd timer calls the ARM "deallocate" action with the VM's managed identity,
+# which may manage this VM only. Deallocated: compute billing stops.
+resource "azurerm_role_assignment" "self_deallocate" {
+  count                = local.auto_shutdown ? 1 : 0
+  scope                = azurerm_linux_virtual_machine.this.id
+  role_definition_name = "Virtual Machine Contributor"
+  principal_id         = azurerm_linux_virtual_machine.this.identity[0].principal_id
+  principal_type       = "ServicePrincipal"
+}
 
-  notification_settings {
-    enabled = false
+resource "azurerm_virtual_machine_run_command" "auto_shutdown" {
+  count              = local.auto_shutdown ? 1 : 0
+  name               = "auto-shutdown"
+  location           = local.location
+  virtual_machine_id = azurerm_linux_virtual_machine.this.id
+  tags               = local.tags
+
+  source {
+    script = templatefile("${path.module}/auto-shutdown.sh.tftpl", {
+      shutdown_time = "${substr(var.auto_shutdown_time, 0, 2)}:${substr(var.auto_shutdown_time, 2, 2)}"
+      timezone      = var.auto_shutdown_timezone
+    })
   }
+
+  depends_on = [azurerm_role_assignment.self_deallocate]
 }
