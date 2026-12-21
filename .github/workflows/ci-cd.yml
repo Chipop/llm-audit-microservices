@@ -3,8 +3,9 @@ name: CI/CD GitOps
 # On every push and pull request: lint, tests, secret scan, dependency scan,
 # then each image is built and scanned BEFORE it is pushed.
 # On main only: the images are pushed to GHCR and the new tag is written to
-# deploy/overlays/local. Argo CD sees that commit and deploys it.
-# CI never talks to the cluster.
+# deploy/overlays/local and deploy/overlays/dev. Argo CD sees that commit and
+# deploys it. Production only moves through release.yml and deploy-production.yml.
+# CI never talks to a cluster.
 
 on:
   push:
@@ -80,6 +81,26 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
       - run: pytest -q
+
+  terraform:
+    name: Terraform check
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - run: terraform fmt -recursive -check -diff
+      - name: Validate each root module (no Azure access, no backend)
+        run: |
+          for dir in bootstrap envs/dev envs/prod; do
+            terraform -chdir="$dir" init -backend=false -input=false
+            terraform -chdir="$dir" validate
+          done
 
   secret-scan:
     name: Secret scan
@@ -174,10 +195,15 @@ jobs:
         run: docker push "$IMAGE"
 
   promote:
-    name: Write the new tag in Git
+    name: Deploy to dev (write the new tag in Git)
     needs: build-scan-push
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    environment: dev
+    # Shared with deploy-production.yml: one commit to the deploy overlays at a time.
+    concurrency:
+      group: gitops-overlays
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -190,8 +216,10 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for attempt in 1 2 3; do
             git pull --rebase origin main
-            sed -i "s/newTag: .*/newTag: ${GITHUB_SHA}/" deploy/overlays/local/kustomization.yaml
-            git add deploy/overlays/local/kustomization.yaml
+            for overlay in local dev; do
+              sed -i "s/newTag: .*/newTag: ${GITHUB_SHA}/" "deploy/overlays/${overlay}/kustomization.yaml"
+              git add "deploy/overlays/${overlay}/kustomization.yaml"
+            done
             git diff --cached --quiet && exit 0
             git commit -m "chore(deploy): images ${GITHUB_SHA::7}"
             git push origin HEAD:main && exit 0

@@ -1,0 +1,16 @@
+# Apply once on the prod k3s VM, through:
+#   CLUSTER=vm ENV=prod ./scripts/bootstrap-cluster.sh
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: llm-audit-root
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Chipop/llm-audit-microservices.git
+    targetRevision: main
+    path: deploy/argocd/envs/prod
+  destination: {server: https://kubernetes.default.svc, namespace: argocd}
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}

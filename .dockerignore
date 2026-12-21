@@ -4,5 +4,6 @@
 **/.ruff_cache
 **/db.sqlite3
 .git
-.cluster-secrets.env
+.cluster-secrets*.env
+infra
 .env

@@ -13,4 +13,14 @@ grafana-data/
 prometheus-data/
 
 # Local cluster secrets
-.cluster-secrets.env
+.cluster-secrets*.env
+
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+infra/envs/*/backend.hcl
+
+# macOS
+.DS_Store

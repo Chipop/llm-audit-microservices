@@ -1,0 +1,7 @@
+# The applications of one cluster. root.yaml (minikube) uses them as they are;
+# envs/dev and envs/prod point llm-audit at their own overlay.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - llm-audit.yaml
+  - monitoring.yaml

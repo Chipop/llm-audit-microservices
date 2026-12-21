@@ -1,0 +1,151 @@
+# One environment of LLM-Audit: a single Linux VM running k3s, in an existing
+# resource group. Everything inside the cluster (Argo CD, the application,
+# monitoring) is installed by scripts/bootstrap-cluster.sh and then by Argo CD.
+#
+# Only SSH (22) is open, and only from admin_cidrs. The Kubernetes API (6443)
+# stays closed: scripts/vm-connect.sh reaches it through an SSH tunnel.
+
+terraform {
+  required_version = ">= 1.9"
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = "~> 5.16"
+    }
+  }
+}
+
+locals {
+  name     = "llm-audit-${var.environment}"
+  location = coalesce(var.location, data.azurerm_resource_group.this.location)
+  tags     = merge({ project = "llm-audit", environment = var.environment }, var.tags)
+}
+
+# Shared by every environment and the state storage: read, never created or deleted here.
+data "azurerm_resource_group" "this" {
+  name = var.resource_group_name
+}
+
+resource "azurerm_virtual_network" "this" {
+  name                = "${local.name}-vnet"
+  location            = local.location
+  resource_group_name = data.azurerm_resource_group.this.name
+  address_space       = ["10.10.0.0/24"]
+  tags                = local.tags
+}
+
+resource "azurerm_subnet" "this" {
+  name                 = "default"
+  resource_group_name  = data.azurerm_resource_group.this.name
+  virtual_network_name = azurerm_virtual_network.this.name
+  address_prefixes     = ["10.10.0.0/26"]
+}
+
+resource "azurerm_network_security_group" "this" {
+  name                = "${local.name}-nsg"
+  location            = local.location
+  resource_group_name = data.azurerm_resource_group.this.name
+  tags                = local.tags
+
+  security_rule {
+    name                       = "ssh-from-admins"
+    priority                   = 100
+    direction                  = "Inbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_port_range          = "*"
+    destination_port_range     = "22"
+    source_address_prefixes    = var.admin_cidrs
+    destination_address_prefix = "*"
+  }
+}
+
+resource "azurerm_subnet_network_security_group_association" "this" {
+  subnet_id                 = azurerm_subnet.this.id
+  network_security_group_id = azurerm_network_security_group.this.id
+}
+
+resource "azurerm_public_ip" "this" {
+  name                = "${local.name}-ip"
+  location            = local.location
+  resource_group_name = data.azurerm_resource_group.this.name
+  allocation_method   = "Static"
+  sku                 = "Standard"
+  tags                = local.tags
+}
+
+resource "azurerm_network_interface" "this" {
+  name                = "${local.name}-nic"
+  location            = local.location
+  resource_group_name = data.azurerm_resource_group.this.name
+  tags                = local.tags
+
+  ip_configuration {
+    name                          = "primary"
+    subnet_id                     = azurerm_subnet.this.id
+    private_ip_address_allocation = "Dynamic"
+    public_ip_address_id          = azurerm_public_ip.this.id
+  }
+}
+
+resource "azurerm_linux_virtual_machine" "this" {
+  name                  = local.name
+  location              = local.location
+  resource_group_name   = data.azurerm_resource_group.this.name
+  size                  = var.vm_size
+  admin_username        = var.admin_username
+  network_interface_ids = [azurerm_network_interface.this.id]
+
+  disable_password_authentication = true
+  admin_ssh_key {
+    username   = var.admin_username
+    public_key = file(pathexpand(var.ssh_public_key_path))
+  }
+
+  os_disk {
+    name                 = "${local.name}-os"
+    caching              = "ReadWrite"
+    storage_account_type = var.os_disk_type
+    disk_size_gb         = var.os_disk_size_gb
+  }
+
+  # Ubuntu Minimal: no licence cost, smaller than the server image.
+  source_image_reference {
+    publisher = "Canonical"
+    offer     = "ubuntu-24_04-lts"
+    sku       = "minimal"
+    version   = "latest"
+  }
+
+  custom_data = base64encode(templatefile("${path.module}/cloud-init.yaml.tftpl", {
+    k3s_version  = var.k3s_version
+    k3s_url_tag  = replace(var.k3s_version, "+", "%2B")
+    swap_size_mb = var.swap_size_mb
+  }))
+
+  # Managed boot diagnostics: enables the serial console if SSH breaks.
+  boot_diagnostics {}
+
+  tags = local.tags
+
+  lifecycle {
+    # cloud-init only runs at first boot. Changing it must not rebuild the VM
+    # (that would wipe the cluster and the database): upgrade k3s in place instead.
+    ignore_changes = [custom_data]
+  }
+}
+
+# Free Azure schedule that powers the VM off every day (it does not start it again).
+resource "azurerm_dev_test_global_vm_shutdown_schedule" "this" {
+  count                 = var.auto_shutdown_time == null ? 0 : 1
+  virtual_machine_id    = azurerm_linux_virtual_machine.this.id
+  location              = local.location
+  enabled               = true
+  daily_recurrence_time = var.auto_shutdown_time
+  timezone              = var.auto_shutdown_timezone
+  tags                  = local.tags
+
+  notification_settings {
+    enabled = false
+  }
+}
