@@ -14,5 +14,6 @@ urlpatterns = [
     path("evaluateurs/", views.evaluators, name="evaluators"),
     path("health/live", views.health_live, name="health-live"),
     path("health/ready", views.health_ready, name="health-ready"),
+    path("loadtest/cpu", views.loadtest_cpu, name="loadtest-cpu"),
     path("api/v1/meta", views.meta, name="meta"),
 ]

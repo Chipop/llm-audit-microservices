@@ -1,8 +1,11 @@
 import csv
+import hashlib
+import time
 
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.db import connection
-from django.http import HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
@@ -28,6 +31,30 @@ def health_ready(request):
     except Exception:
         return JsonResponse({"status": "unavailable"}, status=503)
     return JsonResponse({"status": "ok"})
+
+
+LOADTEST_MAX_MS = 500
+
+
+@require_GET
+def loadtest_cpu(request):
+    """Burns CPU for `ms` milliseconds (default 50, at most 500), with no database access.
+
+    The HPA scales on CPU, and /login/ costs too little CPU to saturate a pod on the
+    Azure VM. This page gives each request a known CPU cost.
+    """
+    if not settings.LOADTEST_ENDPOINT:
+        raise Http404
+    try:
+        ms = min(max(int(request.GET.get("ms", 50)), 1), LOADTEST_MAX_MS)
+    except ValueError:
+        ms = 50
+    deadline = time.thread_time() + ms / 1000
+    digest, rounds = b"llm-audit", 0
+    while time.thread_time() < deadline:
+        digest = hashlib.sha256(digest).digest()
+        rounds += 1
+    return JsonResponse({"ms": ms, "rounds": rounds})
 
 
 def meta(request):

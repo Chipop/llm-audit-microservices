@@ -23,6 +23,10 @@ USE_SQLITE = env_bool("DJANGO_TEST_SQLITE")
 
 DEBUG = env_bool("DJANGO_DEBUG", False)
 
+# CPU-burn endpoint for load tests (/loadtest/cpu). Off unless the overlay turns it on:
+# prod is public, and this page costs CPU on purpose.
+LOADTEST_ENDPOINT = env_bool("LOADTEST_ENDPOINT", False)
+
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 if not SECRET_KEY:
     if RUNNING_TESTS:
