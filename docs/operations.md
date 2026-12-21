@@ -12,7 +12,7 @@ Le `ServiceMonitor` et la `PrometheusRule` ont besoin des CRD de Prometheus Oper
 
 ## Secrets
 
-Deux secrets sont créés par `scripts/bootstrap-cluster.sh`, hors de Git :
+Deux secrets sont créés par `scripts/bootstrap-cluster.sh`, hors de Git, dans chaque cluster (minikube, dev, prod), avec des valeurs différentes par environnement :
 
 - `llm-audit/llm-audit-runtime` : `DJANGO_SECRET_KEY`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, et plus tard `ANTHROPIC_API_KEY` ;
 - `monitoring/grafana-admin` : `admin-user`, `admin-password`.

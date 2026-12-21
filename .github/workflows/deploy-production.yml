@@ -1,0 +1,93 @@
+name: Deploy to production
+
+# Manual only. Writes a published release (vX.Y.Z) into deploy/overlays/prod;
+# Argo CD on the prod cluster sees that commit and deploys it.
+# The job runs in the "production" GitHub environment: add required reviewers
+# there (Settings > Environments) so each deployment needs an approval.
+# Rollback: run it again with an older version.
+# CI never talks to a cluster.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Published release to deploy, e.g. v1.2.0"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.version }} to production
+    runs-on: ubuntu-24.04
+    environment: production
+    # Shared with the dev promotion in ci-cd.yml: one commit to the deploy overlays at a time.
+    concurrency:
+      group: gitops-overlays
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Only from main
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Run this workflow from main, not ${GITHUB_REF}."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+
+      - name: Check the release and its images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version must look like v1.2.3, got '$VERSION'."
+            exit 1
+          fi
+          release=$(gh release view "$VERSION" --json isDraft,isPrerelease 2>/dev/null) || {
+            echo "::error::No release ${VERSION}. Publish it on GitHub first."
+            exit 1
+          }
+          if [ "$(jq -r '.isDraft or .isPrerelease' <<<"$release")" = "true" ]; then
+            echo "::error::${VERSION} is a draft or a pre-release."
+            exit 1
+          fi
+          for s in core scoring demo-assistant; do
+            digest=$(scripts/ghcr-digest.sh "chipop/llm-audit-${s}" "$VERSION")
+            if [ -z "$digest" ]; then
+              echo "::error::ghcr.io/chipop/llm-audit-${s}:${VERSION} does not exist. Check the Release images workflow."
+              exit 1
+            fi
+            echo "${s}: ${digest}"
+          done
+
+      - name: Write the version in deploy/overlays/prod
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          file=deploy/overlays/prod/kustomization.yaml
+          for attempt in 1 2 3; do
+            git pull --rebase origin main
+            sed -i "s/newTag: .*/newTag: ${VERSION}/" "$file"
+            git add "$file"
+            if git diff --cached --quiet; then
+              echo "Production already runs ${VERSION}."
+              exit 0
+            fi
+            git commit -m "chore(deploy): production ${VERSION}"
+            if git push origin HEAD:main; then
+              echo "### Production now set to \`${VERSION}\`" >> "$GITHUB_STEP_SUMMARY"
+              echo "Argo CD on the prod cluster applies it within a few minutes." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            git reset --hard origin/main
+            sleep 5
+          done
+          exit 1

@@ -3,7 +3,7 @@
 Projet de master (M2). Une seule base de code sert deux cours.
 
 - **IA / ML / DL** : une application qui évalue un assistant IA sur des questions de démarches administratives, en français et en darija. Chaque réponse est notée par trois évaluateurs (un modèle ML, un modèle DL et un juge LLM). Les trois sont ensuite comparés à un étiquetage humain.
-- **Cloud Computing** : à chaque commit, la chaîne CI construit les images, les analyse, puis écrit le nouveau tag dans Git. Argo CD déploie ce tag sur Kubernetes (minikube). Prometheus et Grafana surveillent l'ensemble.
+- **Cloud Computing** : à chaque commit, la chaîne CI construit les images, les analyse, puis écrit le nouveau tag dans Git. Argo CD déploie ce tag sur Kubernetes : minikube en local, AKS (Azure) pour `dev` et `prod`. Prometheus et Grafana surveillent l'ensemble.
 
 ## Services
 
@@ -41,8 +41,26 @@ Coût indicatif avec `claude-opus-5-5` (4 $ et 20 $ par million de jetons en ent
 1. Tests et lint de chaque service (core contre un vrai PostgreSQL).
 2. Recherche de secrets (gitleaks) et analyse des dépendances (Trivy).
 3. Construction de chaque image, analyse Trivy de l'image, et seulement ensuite publication sur GHCR. Une faille HIGH ou CRITICAL corrigeable arrête la chaîne.
-4. Sur `main`, un commit du bot écrit le nouveau tag dans `deploy/overlays/local/kustomization.yaml`.
-5. Argo CD voit ce commit et synchronise le cluster. La CI n'a aucun accès au cluster.
+4. Sur `main`, un commit du bot écrit le nouveau tag dans `deploy/overlays/local` et `deploy/overlays/dev`. C'est le déploiement automatique en **dev**.
+5. Argo CD voit ce commit et synchronise le cluster. La CI n'a aucun accès aux clusters.
+6. La configuration Terraform de `infra/` est vérifiée (`fmt`, `validate`) sans accès à Azure.
+
+## Mise en production
+
+La production ne reçoit que des versions publiées, et seulement à la main.
+
+1. Publier une release GitHub `vX.Y.Z` sur un commit de `main` déjà construit par la CI.
+2. `release.yml` ajoute le tag `vX.Y.Z` aux images de ce commit, sans les reconstruire. Un tag de version existant n'est jamais déplacé.
+3. Lancer **Deploy to production** (`deploy-production.yml`, onglet Actions) depuis `main` avec la version. Le job tourne dans l'environnement GitHub `production`, qui demande une approbation si des relecteurs y sont configurés.
+4. Le job écrit la version dans `deploy/overlays/prod`. Argo CD du cluster prod la déploie.
+
+Retour arrière : relancer **Deploy to production** avec une version précédente.
+
+Réglage à faire une fois dans GitHub (Settings > Environments > `production`) : *Required reviewers*, et *Deployment branches* limité à `main`.
+
+## Déploiement sur Azure (AKS)
+
+Voir [`infra/README.md`](infra/README.md) : Terraform crée les clusters `llm-audit-dev` et `llm-audit-prod` dans le groupe `academique`, puis `CLUSTER=aks ENV=dev ./scripts/bootstrap-cluster.sh` installe Argo CD sur chacun.
 
 Les actions GitHub sont épinglées par SHA de commit.
 
@@ -85,6 +103,6 @@ docker compose up --build
 ## Limites connues
 
 - Le secret est créé à la main, hors de Git. Une vraie équipe utiliserait Sealed Secrets, SOPS ou External Secrets.
-- Un seul environnement (minikube), pas d'Ingress : l'accès se fait par `port-forward`.
+- Pas d'Ingress : l'accès se fait par `port-forward`, en local comme sur AKS.
 - Les `NetworkPolicy` sont écrites, mais le réseau par défaut de minikube ne les applique pas. Il faut démarrer minikube avec `--cni=calico` pour les voir agir.
 - L'étiquetage humain est fait par une seule personne.

@@ -1,0 +1,14 @@
+# The prod AKS cluster. Only the "Deploy to production" workflow changes the
+# newTag values, to a published release (vX.Y.Z). The first value below is the
+# image built from 12782f7, until the first release is deployed.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+images:
+  - name: ghcr.io/chipop/llm-audit-core
+    newTag: 12782f7dc347e7dc975eeddec74be588df2e5bbb
+  - name: ghcr.io/chipop/llm-audit-scoring
+    newTag: 12782f7dc347e7dc975eeddec74be588df2e5bbb
+  - name: ghcr.io/chipop/llm-audit-demo-assistant
+    newTag: 12782f7dc347e7dc975eeddec74be588df2e5bbb
