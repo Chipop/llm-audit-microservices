@@ -1,4 +1,4 @@
-# Prod: only released versions. One 4 GiB VM with k3s, always on.
+# Prod: only released versions. One 8 GiB VM with k3s, always on.
 module "vm" {
   source = "../../modules/k3s-vm"
 

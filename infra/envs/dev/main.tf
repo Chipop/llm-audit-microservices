@@ -1,4 +1,4 @@
-# Dev: follows main. One 4 GiB VM with k3s, powered off every evening.
+# Dev: follows main. One 8 GiB VM with k3s, powered off every evening.
 module "vm" {
   source = "../../modules/k3s-vm"
 
