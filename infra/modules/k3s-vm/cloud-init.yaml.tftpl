@@ -9,16 +9,7 @@ write_files:
   - path: /etc/rancher/k3s/config.yaml
     permissions: "0600"
     content: |
-      write-kubeconfig-mode: "0600"
-      # Kubernetes Secrets encrypted at rest in the k3s datastore.
-      secrets-encryption: true
-      # No Ingress yet (access by SSH tunnel and port-forward): save their memory.
-      disable:
-        - traefik
-        - servicelb
-      kubelet-arg:
-        # Swap: a safety margin for the OS and k3s itself.
-        - "fail-swap-on=false"
+      ${indent(6, k3s_config)}
   - path: /etc/sysctl.d/90-llm-audit.conf
     content: |
       vm.swappiness=10

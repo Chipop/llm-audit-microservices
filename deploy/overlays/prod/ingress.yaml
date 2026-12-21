@@ -1,0 +1,24 @@
+# https://llm-audit-prod.spaincentral.cloudapp.azure.com -> core-web.
+# Only the web application is public: Grafana, Prometheus and Argo CD stay private.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: core-web
+  namespace: llm-audit
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.tls.certresolver: letsencrypt
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: llm-audit-prod.spaincentral.cloudapp.azure.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: core-web
+                port:
+                  name: http

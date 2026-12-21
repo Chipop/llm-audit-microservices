@@ -2,8 +2,10 @@
 # resource group. Everything inside the cluster (Argo CD, the application,
 # monitoring) is installed by scripts/bootstrap-cluster.sh and then by Argo CD.
 #
-# Only SSH (22) is open, and only from admin_cidrs. The Kubernetes API (6443)
-# stays closed: scripts/vm-connect.sh reaches it through an SSH tunnel.
+# SSH (22) is open only from admin_cidrs. With public_web, HTTP and HTTPS (80, 443)
+# are open to everyone, served by Traefik with a Let's Encrypt certificate.
+# The Kubernetes API (6443) stays closed: scripts/vm-connect.sh reaches it
+# through an SSH tunnel.
 
 terraform {
   required_version = ">= 1.9"
@@ -21,6 +23,8 @@ locals {
   tags     = merge({ project = "llm-audit", environment = var.environment }, var.tags)
 
   auto_shutdown = var.auto_shutdown_time != null
+
+  k3s_config = templatefile("${path.module}/k3s-config.yaml.tftpl", { public_web = var.public_web })
 }
 
 # Shared by every environment and the state storage: read, never created or deleted here.
@@ -60,6 +64,21 @@ resource "azurerm_network_security_group" "this" {
     source_address_prefixes    = var.admin_cidrs
     destination_address_prefix = "*"
   }
+
+  dynamic "security_rule" {
+    for_each = var.public_web ? { http = ["80", 110], https = ["443", 120] } : {}
+    content {
+      name                       = "${security_rule.key}-from-internet"
+      priority                   = security_rule.value[1]
+      direction                  = "Inbound"
+      access                     = "Allow"
+      protocol                   = "Tcp"
+      source_port_range          = "*"
+      destination_port_range     = security_rule.value[0]
+      source_address_prefix      = "Internet"
+      destination_address_prefix = "*"
+    }
+  }
 }
 
 resource "azurerm_subnet_network_security_group_association" "this" {
@@ -73,7 +92,9 @@ resource "azurerm_public_ip" "this" {
   resource_group_name = data.azurerm_resource_group.this.name
   allocation_method   = "Static"
   sku                 = "Standard"
-  tags                = local.tags
+  # Free DNS name: <name>.<region>.cloudapp.azure.com
+  domain_name_label = var.public_web ? local.name : null
+  tags              = local.tags
 }
 
 resource "azurerm_network_interface" "this" {
@@ -123,6 +144,7 @@ resource "azurerm_linux_virtual_machine" "this" {
     k3s_version  = var.k3s_version
     k3s_url_tag  = replace(var.k3s_version, "+", "%2B")
     swap_size_mb = var.swap_size_mb
+    k3s_config   = local.k3s_config
   }))
 
   # Managed boot diagnostics: enables the serial console if SSH breaks.
@@ -172,4 +194,19 @@ resource "azurerm_virtual_machine_run_command" "auto_shutdown" {
   }
 
   depends_on = [azurerm_role_assignment.self_deallocate]
+}
+
+# Keeps the k3s config of an existing VM in step with Terraform (public_web turns
+# Traefik and ServiceLB on or off). After the auto-shutdown run command: one at a time.
+resource "azurerm_virtual_machine_run_command" "k3s_config" {
+  name               = "k3s-config"
+  location           = local.location
+  virtual_machine_id = azurerm_linux_virtual_machine.this.id
+  tags               = local.tags
+
+  source {
+    script = templatefile("${path.module}/k3s-config.sh.tftpl", { k3s_config = local.k3s_config })
+  }
+
+  depends_on = [azurerm_virtual_machine_run_command.auto_shutdown]
 }
