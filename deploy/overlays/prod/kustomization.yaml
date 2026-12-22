@@ -31,8 +31,8 @@ patches:
         value: {llm-audit/core-config: "aks-1"}
 images:
   - name: ghcr.io/chipop/llm-audit-core
-    newTag: 12782f7dc347e7dc975eeddec74be588df2e5bbb
+    newTag: v0.1.0
   - name: ghcr.io/chipop/llm-audit-scoring
-    newTag: 12782f7dc347e7dc975eeddec74be588df2e5bbb
+    newTag: v0.1.0
   - name: ghcr.io/chipop/llm-audit-demo-assistant
-    newTag: 12782f7dc347e7dc975eeddec74be588df2e5bbb
+    newTag: v0.1.0
