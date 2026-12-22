@@ -1,5 +1,5 @@
 # The applications of the AKS cluster: dev and prod side by side in their own
-# namespaces, monitoring shared, Traefik for the public prod address.
+# namespaces, monitoring shared, Traefik for the public addresses.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
@@ -19,3 +19,33 @@ patches:
       - op: replace
         path: /spec/destination/namespace
         value: llm-audit-dev
+  # Grafana gets a public address (deploy/monitoring-aks): it runs under /grafana, and
+  # keeps its accounts on a disk.
+  - target: {kind: Application, name: monitoring-extras}
+    patch: |-
+      - op: replace
+        path: /spec/source/path
+        value: deploy/monitoring-aks
+  - target: {kind: Application, name: monitoring}
+    patch: |-
+      - op: add
+        path: /spec/source/helm/valuesObject/grafana/grafana.ini
+        value:
+          server:
+            root_url: https://llm-audit-dev.spaincentral.cloudapp.azure.com/grafana/
+            serve_from_sub_path: true
+          security: {cookie_secure: true}
+          users: {allow_sign_up: false}
+          auth.anonymous: {enabled: false}
+      - op: add
+        path: /spec/source/helm/valuesObject/grafana/serviceMonitor
+        value: {path: /grafana/metrics}
+      - op: add
+        path: /spec/source/helm/valuesObject/grafana/persistence
+        value: {enabled: true, size: 1Gi, storageClassName: managed-csi}
+      - op: add
+        path: /spec/source/helm/valuesObject/grafana/initChownData
+        value: {enabled: false}
+      - op: add
+        path: /spec/source/helm/valuesObject/grafana/deploymentStrategy
+        value: {type: Recreate, rollingUpdate: null}

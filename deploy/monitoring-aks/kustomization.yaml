@@ -1,0 +1,7 @@
+# deploy/monitoring, plus the public address of Grafana on AKS.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+resources:
+  - ../monitoring
+  - grafana-ingress.yaml

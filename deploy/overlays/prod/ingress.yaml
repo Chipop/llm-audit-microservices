@@ -1,5 +1,5 @@
 # https://llm-audit-prod.spaincentral.cloudapp.azure.com -> core-web.
-# Only the web application is public: Grafana, Prometheus and Argo CD stay private,
+# Here only the web application is public: Prometheus and Argo CD stay private,
 # and so does the application's own /metrics (second Ingress below).
 apiVersion: networking.k8s.io/v1
 kind: Ingress

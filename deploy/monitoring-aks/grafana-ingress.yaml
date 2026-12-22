@@ -1,0 +1,74 @@
+# https://llm-audit-dev.spaincentral.cloudapp.azure.com/grafana -> Grafana.
+# Grafana needs a login (no anonymous access) and locks a user name for 5 minutes
+# after 5 wrong passwords. Traefik also limits login requests per visitor.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: grafana
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.tls.certresolver: letsencrypt
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: llm-audit-dev.spaincentral.cloudapp.azure.com
+      http:
+        paths:
+          - path: /grafana
+            pathType: Prefix
+            backend: {service: {name: monitoring-grafana, port: {name: http-web}}}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: login-rate-limit
+spec:
+  rateLimit: {average: 20, period: 1m, burst: 20}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: grafana-login
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.tls.certresolver: letsencrypt
+    traefik.ingress.kubernetes.io/router.middlewares: monitoring-login-rate-limit@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: llm-audit-dev.spaincentral.cloudapp.azure.com
+      http:
+        paths:
+          - path: /grafana/login
+            pathType: Prefix
+            backend: {service: {name: monitoring-grafana, port: {name: http-web}}}
+---
+# Grafana serves its own metrics without a login: nobody on the internet gets them.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: deny-public
+spec:
+  ipAllowList:
+    sourceRange: ["127.0.0.1/32"]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: grafana-private-paths
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.tls.certresolver: letsencrypt
+    traefik.ingress.kubernetes.io/router.middlewares: monitoring-deny-public@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: llm-audit-dev.spaincentral.cloudapp.azure.com
+      http:
+        paths:
+          - path: /grafana/metrics
+            pathType: Prefix
+            backend: {service: {name: monitoring-grafana, port: {name: http-web}}}
