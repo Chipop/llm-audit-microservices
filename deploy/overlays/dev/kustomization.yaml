@@ -27,8 +27,8 @@ patches:
         value: {llm-audit/core-config: "public-1"}
 images:
   - name: ghcr.io/chipop/llm-audit-core
-    newTag: 25508d0521dadfd620353b17d4c2c9b371ce7504
+    newTag: 7dde4b800518cfee50e96e812406bb889b6d3da0
   - name: ghcr.io/chipop/llm-audit-scoring
-    newTag: 25508d0521dadfd620353b17d4c2c9b371ce7504
+    newTag: 7dde4b800518cfee50e96e812406bb889b6d3da0
   - name: ghcr.io/chipop/llm-audit-demo-assistant
-    newTag: 25508d0521dadfd620353b17d4c2c9b371ce7504
+    newTag: 7dde4b800518cfee50e96e812406bb889b6d3da0
