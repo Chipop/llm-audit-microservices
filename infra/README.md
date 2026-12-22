@@ -18,7 +18,7 @@ Ce qui tourne dans le cluster (Argo CD, l'application, Traefik, la supervision) 
 | Pods par nœud | 60 | AKS réserve 20 Mo de mémoire par pod autorisé : 60 au lieu de 250 rend environ 3,8 Go aux applications |
 | Réseau | Azure CNI overlay avec Cilium | Applique les `NetworkPolicy` de l'application |
 | API Kubernetes | Joignable seulement depuis `admin_cidrs` ; connexion Entra ID (`az login` + kubelogin), comptes locaux désactivés | Pas de certificat administrateur statique à protéger |
-| Entrée web | Traefik (chart Helm, installé par Argo CD) derrière un load balancer Azure, nom `llm-audit-prod.spaincentral.cloudapp.azure.com`, certificat Let's Encrypt | Seule l'application prod est publique |
+| Entrée web | Traefik (chart Helm, installé par Argo CD) derrière un load balancer Azure, nom `llm-audit-prod.spaincentral.cloudapp.azure.com`, certificat Let's Encrypt | Seuls l'application (dev et prod) et Grafana sont publics |
 
 ### Mise à l'échelle automatique
 
@@ -37,10 +37,10 @@ Prix catalogue Azure, Spain Central, en dollars US par mois.
 | --- | --- | --- |
 | Nœuds `Standard_B2as_v2` (71,39 $ chacun) | 142,78 | 214,17 |
 | Disques système des nœuds (30 Go) | environ 10 | environ 15 |
-| Disques des données (PostgreSQL ×2, Traefik ; SSD standard) | environ 3 | environ 3 |
-| IP publiques (entrée Traefik, sortie du cluster) | 7,30 | 7,30 |
+| Disques des données (PostgreSQL ×2, Traefik, Grafana ; SSD standard) | environ 3 | environ 3 |
+| IP publiques (entrées prod et dev, sortie du cluster) | 10,95 | 10,95 |
 | Plan de contrôle AKS (Free), load balancer, réseau | 0 | 0 |
-| **Total** | **environ 163** | **environ 240** |
+| **Total** | **environ 167** | **environ 243** |
 
 Le 3e nœud n'est payé que pendant qu'il existe. Pour tout arrêter sans rien supprimer : `az aks stop -g academique -n llm-audit-aks` (seuls les disques et les IP restent facturés), puis `az aks start`.
 
@@ -105,15 +105,17 @@ L'endpoint n'existe que pour qui envoie l'en-tête `X-Load-Token` égal au secre
 
 ## Exploitation
 
-- **Accès** : l'application prod sur son adresse publique ; le reste par `port-forward` :
+- **Accès** :
 
-  ```bash
-  kubectl -n llm-audit-dev port-forward svc/core-web 8080:8000          # application dev
-  kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80    # Grafana (dev et prod)
-  kubectl -n argocd port-forward svc/argocd-server 8443:443            # Argo CD
-  ```
+  | Quoi | Adresse |
+  | --- | --- |
+  | Application prod | https://llm-audit-prod.spaincentral.cloudapp.azure.com |
+  | Application dev | https://llm-audit-dev.spaincentral.cloudapp.azure.com |
+  | Grafana (dev et prod) | https://llm-audit-dev.spaincentral.cloudapp.azure.com/grafana |
 
-  Grafana : `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` de `.cluster-secrets-prod.env`. Le sélecteur « Environment » du tableau LLM-Audit choisit dev ou prod.
+  Prometheus et Argo CD restent privés : `kubectl -n argocd port-forward svc/argocd-server 8443:443`. Les `/metrics` publics répondent 403.
+
+  Grafana : compte administrateur `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` de `.cluster-secrets-prod.env`. Pour les collègues, le compte `viewer` (lecture seule, `GRAFANA_VIEWER_PASSWORD`), créé ou réinitialisé par `./scripts/grafana-viewer.sh`. Après 5 mots de passe faux, Grafana bloque le compte 5 minutes. Le sélecteur « Environment » du tableau LLM-Audit choisit dev ou prod.
 - **Voir l'autoscaling** : `kubectl get hpa -A`, `kubectl get nodes`, `kubectl -n kube-system describe cm cluster-autoscaler-status`.
 - **Sauvegarde de la base** : `kubectl -n llm-audit-prod exec postgres-0 -- sh -c 'pg_dump -U "$POSTGRES_USER" -d llm_audit -Fc' > backups/prod.dump` ; restauration avec `pg_restore --clean --if-exists --no-owner --single-transaction` (`backups/` est ignoré par Git).
 - **Changer la taille ou le nombre de nœuds** : `node_vm_size`, `node_min_count`, `node_max_count` dans `infra/aks/variables.tf`, puis `terraform apply`.

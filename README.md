@@ -108,7 +108,7 @@ docker compose up --build
 ## Limites connues
 
 - Le secret est créé à la main, hors de Git. Une vraie équipe utiliserait Sealed Secrets, SOPS ou External Secrets.
-- Seule la prod est publique (https://llm-audit-prod.spaincentral.cloudapp.azure.com). Ailleurs, et pour Grafana, Prometheus et Argo CD partout, l'accès se fait par `port-forward`.
+- Sur Azure, la prod (https://llm-audit-prod.spaincentral.cloudapp.azure.com), le dev (https://llm-audit-dev.spaincentral.cloudapp.azure.com) et Grafana (`/grafana` sur l'adresse du dev) sont publics, derrière un login. Prometheus, Argo CD et le cluster local passent par `port-forward`.
 - Les `NetworkPolicy` sont écrites, mais le réseau par défaut de minikube ne les applique pas. Il faut démarrer minikube avec `--cni=calico` pour les voir agir.
 - L'étiquetage humain est fait par une seule personne.
 - Sur Azure, dev et prod partagent un cluster de 3 nœuds au plus (quota de 6 vCPU de l'abonnement étudiant) ; PostgreSQL n'a qu'une instance par environnement.
