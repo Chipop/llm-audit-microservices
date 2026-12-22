@@ -3,8 +3,10 @@ import io
 
 import pytest
 from django.core.management import call_command
+from django.db import OperationalError
 
 from audit import clients
+from audit.management.commands import run_worker as run_worker_module
 from audit.models import Answer, HumanLabel, Run, Score, TestCase
 
 from .conftest import FIXTURE, make_mock_client
@@ -119,6 +121,47 @@ def test_worker_marks_failed_on_unexpected_exception(testset, monkeypatch):
     call_command("run_worker", "--once")
     run.refresh_from_db()
     assert run.status == "failed" and "boom" in run.error
+
+
+@pytest.mark.django_db
+def test_worker_waits_for_the_database_and_resumes_the_run(testset, monkeypatch):
+    run = Run.objects.create()
+    calls, sleeps = [], []
+    monkeypatch.setattr(clients, "build_client", lambda: make_mock_client(calls=calls))
+    monkeypatch.setattr("prometheus_client.start_http_server", lambda port: None)
+    monkeypatch.setattr(run_worker_module.signal, "signal", lambda *a: None)
+    worker = run_worker_module.Command()
+    process_case, outages = worker._process_case, [1, 1]
+
+    def lose_database_once(*args):
+        process_case(*args)
+        if len(calls) == 4:  # two answers stored, then the connection drops
+            raise OperationalError("connection timeout expired")
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        if Run.objects.get(pk=run.pk).status == "done":
+            worker.stop_requested = True
+
+    def step():
+        if sleeps and outages:  # still down for two more attempts
+            outages.pop()
+            raise OperationalError("connection refused")
+        return real_step()
+
+    real_step = worker._step
+    monkeypatch.setattr(worker, "_process_case", lose_database_once)
+    monkeypatch.setattr(worker, "_step", step)
+    monkeypatch.setattr(run_worker_module.time, "sleep", sleep)
+    # A real close would end the transaction this test runs in.
+    monkeypatch.setattr(run_worker_module.connection, "close", lambda: None)
+    call_command(worker)
+
+    run.refresh_from_db()
+    assert run.status == "done" and run.error == ""
+    assert run.answers.count() == 6
+    assert calls.count("/answer") == 6  # stored answers are not asked again
+    assert sleeps == [1, 2, 4, 3.0]  # backoff, then the normal poll
 
 
 @pytest.mark.django_db

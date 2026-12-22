@@ -4,7 +4,13 @@ import time
 import traceback
 
 from django.core.management.base import BaseCommand
-from django.db import close_old_connections, transaction
+from django.db import (
+    InterfaceError,
+    OperationalError,
+    close_old_connections,
+    connection,
+    transaction,
+)
 from django.utils import timezone
 
 from audit import clients
@@ -12,6 +18,12 @@ from audit import worker_metrics as m
 from audit.models import Answer, Run, Score, TestCase
 
 BUDGET_MESSAGE = "budget atteint"
+
+# Raised when PostgreSQL is unreachable or drops the connection, for example while
+# Kubernetes moves it to another node.
+DB_ERRORS = (OperationalError, InterfaceError)
+RETRY_MIN_SECONDS = 1
+RETRY_MAX_SECONDS = 15
 
 
 class Command(BaseCommand):
@@ -33,25 +45,45 @@ class Command(BaseCommand):
             start_http_server(int(os.environ.get("WORKER_METRICS_PORT") or 9100))
             signal.signal(signal.SIGTERM, self._on_signal)
             signal.signal(signal.SIGINT, self._on_signal)
-        # A run left in "running" belonged to a worker that stopped: take it again.
-        # Answers already stored are skipped thanks to the unique constraint.
-        Run.objects.filter(status="running").update(status="queued")
-
+        requeue = True
+        delay = RETRY_MIN_SECONDS
         while not self.stop_requested:
-            # Drop stale connections between polls. Skipped inside an atomic block
-            # (tests run in one), where Django would close the live connection.
-            if not transaction.get_connection().in_atomic_block:
-                close_old_connections()
-            m.QUEUE_LENGTH.set(Run.objects.filter(status="queued").count())
-            run = self.claim_run()
-            if run is not None:
-                self.process_run(run)
+            try:
+                if requeue:
+                    # A run left in "running" was interrupted (worker stopped, or database
+                    # lost): take it again. Answers already stored are skipped.
+                    Run.objects.filter(status="running").update(status="queued")
+                    requeue = False
+                worked = self._step()
+            except DB_ERRORS as exc:
                 if once:
-                    return
-            elif once:
+                    raise
+                self.stderr.write(
+                    f"Base de données injoignable, nouvel essai dans {delay} s : {exc}"
+                )
+                connection.close()
+                requeue = True
+                time.sleep(delay)
+                delay = min(delay * 2, RETRY_MAX_SECONDS)
+                continue
+            delay = RETRY_MIN_SECONDS
+            if once:
                 return
-            else:
+            if not worked:
                 time.sleep(poll)
+
+    def _step(self) -> bool:
+        """Process the next queued run. False when the queue is empty."""
+        # Drop stale connections between polls. Skipped inside an atomic block
+        # (tests run in one), where Django would close the live connection.
+        if not connection.in_atomic_block:
+            close_old_connections()
+        m.QUEUE_LENGTH.set(Run.objects.filter(status="queued").count())
+        run = self.claim_run()
+        if run is None:
+            return False
+        self.process_run(run)
+        return True
 
     def _on_signal(self, signum, frame):
         self.stop_requested = True
@@ -74,6 +106,8 @@ class Command(BaseCommand):
         try:
             with clients.build_client() as client:
                 final_status = self._loop(run, client)
+        except DB_ERRORS:
+            raise  # not the run's fault: handle() waits for the database and resumes it
         except Exception:
             run.refresh_from_db()
             run.status = "failed"
