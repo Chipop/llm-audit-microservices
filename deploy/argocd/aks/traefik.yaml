@@ -1,0 +1,59 @@
+# Traefik: the Ingress controller of the AKS cluster, behind an Azure load balancer.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: traefik
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://traefik.github.io/charts
+    chart: traefik
+    targetRevision: 43.3.1
+    helm:
+      releaseName: traefik
+      valuesObject:
+        # One replica: the Let's Encrypt account and certificate live on a disk (ReadWriteOnce).
+        deployment:
+          replicas: 1
+        updateStrategy:
+          type: Recreate
+          rollingUpdate: null
+        ingressClass:
+          enabled: true
+          isDefaultClass: true
+          name: traefik
+        providers:
+          kubernetesCRD: {enabled: true}
+          kubernetesIngress: {enabled: true}
+        ports:
+          web:
+            http:
+              # Plain HTTP only redirects to HTTPS: logins never travel unencrypted.
+              redirections:
+                entryPoint: {to: websecure, scheme: https, permanent: true}
+        # Free certificates from Let's Encrypt, proven over port 443 (TLS-ALPN).
+        certificatesResolvers:
+          letsencrypt:
+            acme:
+              tlsChallenge: true
+              storage: /data/acme.json
+        persistence:
+          enabled: true
+          size: 1Gi
+          storageClass: managed-csi
+        podSecurityContext:
+          fsGroup: 65532
+          fsGroupChangePolicy: OnRootMismatch
+        # The Azure load balancer's public IP gets the free name
+        # llm-audit-prod.spaincentral.cloudapp.azure.com.
+        service:
+          annotations:
+            service.beta.kubernetes.io/azure-dns-label-name: llm-audit-prod
+        resources:
+          requests: {cpu: 100m, memory: 128Mi}
+          limits: {memory: 256Mi}
+  destination: {server: https://kubernetes.default.svc, namespace: traefik}
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]

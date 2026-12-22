@@ -1,7 +1,8 @@
 from django.conf import settings
 from django.contrib.auth.views import redirect_to_login
 
-PUBLIC_PREFIXES = ("/login/", "/health/", "/metrics", "/static/", "/admin/")
+# /api/v1/load checks its own secret token (see audit/load.py).
+PUBLIC_PREFIXES = ("/login/", "/health/", "/metrics", "/static/", "/admin/", "/api/v1/load")
 
 
 class LoginRequiredMiddleware:

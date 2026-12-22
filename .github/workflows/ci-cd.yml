@@ -97,7 +97,7 @@ jobs:
       - run: terraform fmt -recursive -check -diff
       - name: Validate each root module (no Azure access, no backend)
         run: |
-          for dir in bootstrap envs/dev envs/prod; do
+          for dir in bootstrap aks; do
             terraform -chdir="$dir" init -backend=false -input=false
             terraform -chdir="$dir" validate
           done

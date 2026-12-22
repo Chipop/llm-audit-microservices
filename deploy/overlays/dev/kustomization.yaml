@@ -1,8 +1,16 @@
-# The dev k3s VM. CI rewrites the three newTag values after each green build on main.
+# Dev, on the AKS cluster (namespace llm-audit-dev). CI rewrites the three
+# newTag values after each green build on main.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+namespace: llm-audit-dev
 resources:
   - ../../base
+patches:
+  - target: {kind: ConfigMap, name: core-config}
+    patch: |-
+      - op: replace
+        path: /data/DJANGO_ALLOWED_HOSTS
+        value: "localhost,127.0.0.1,core-web,core-web.llm-audit-dev.svc"
 images:
   - name: ghcr.io/chipop/llm-audit-core
     newTag: dd4106d84d2b1965d3c4b4b32ededdb57c7a7e94

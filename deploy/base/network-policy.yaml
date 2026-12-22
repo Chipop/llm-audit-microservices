@@ -48,7 +48,7 @@ spec:
   podSelector: {matchLabels: {app.kubernetes.io/name: core-web}}
   policyTypes: [Ingress]
   ingress:
-    # The browser reaches core-web through kubectl port-forward or a future Ingress.
+    # Browsers (port-forward, or Traefik on prod) and the load generator.
     - ports: [{protocol: TCP, port: 8000}]
 ---
 apiVersion: networking.k8s.io/v1
@@ -96,3 +96,15 @@ spec:
     - from:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
       ports: [{protocol: TCP, port: 8000}, {protocol: TCP, port: 9100}]
+---
+# The load generator (scripts/load-test.sh) calls core-web only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: load-test}
+spec:
+  podSelector: {matchLabels: {llm-audit/load-test: "true"}}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: core-web}}
+      ports: [{protocol: TCP, port: 8000}]

@@ -1,0 +1,21 @@
+# The applications of the AKS cluster: dev and prod side by side in their own
+# namespaces, monitoring shared, Traefik for the public prod address.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../apps
+  - llm-audit-prod.yaml
+  - traefik.yaml
+patches:
+  # The shared llm-audit app becomes dev, in its own namespace.
+  - target: {kind: Application, name: llm-audit}
+    patch: |-
+      - op: replace
+        path: /metadata/name
+        value: llm-audit-dev
+      - op: replace
+        path: /spec/source/path
+        value: deploy/overlays/dev
+      - op: replace
+        path: /spec/destination/namespace
+        value: llm-audit-dev

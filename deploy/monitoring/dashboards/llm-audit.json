@@ -6,7 +6,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "30s",
   "time": {
     "from": "now-6h",
@@ -43,7 +43,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(kube_pod_status_ready{namespace=\"llm-audit\",condition=\"true\"})",
+          "expr": "sum(kube_pod_status_ready{namespace=\"$namespace\",condition=\"true\"})",
           "legendFormat": ""
         }
       ],
@@ -70,7 +70,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(django_http_requests_total_by_method_total{namespace=\"llm-audit\"}[5m]))",
+          "expr": "sum(rate(django_http_requests_total_by_method_total{namespace=\"$namespace\"}[5m]))",
           "legendFormat": ""
         }
       ],
@@ -99,7 +99,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(sum(rate(django_http_responses_total_by_status_total{namespace=\"llm-audit\",status=~\"5..\"}[5m])) or vector(0)) / clamp_min(sum(rate(django_http_responses_total_by_status_total{namespace=\"llm-audit\"}[5m])),1e-9)",
+          "expr": "(sum(rate(django_http_responses_total_by_status_total{namespace=\"$namespace\",status=~\"5..\"}[5m])) or vector(0)) / clamp_min(sum(rate(django_http_responses_total_by_status_total{namespace=\"$namespace\"}[5m])),1e-9)",
           "legendFormat": ""
         }
       ],
@@ -128,7 +128,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(up{namespace=\"llm-audit\"})",
+          "expr": "sum(up{namespace=\"$namespace\"})",
           "legendFormat": ""
         }
       ],
@@ -155,17 +155,17 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(django_http_requests_total_by_method_total{namespace=\"llm-audit\"}[5m]))",
+          "expr": "sum(rate(django_http_requests_total_by_method_total{namespace=\"$namespace\"}[5m]))",
           "legendFormat": "core-web"
         },
         {
           "refId": "B",
-          "expr": "sum(rate(assistant_requests_total[5m]))",
+          "expr": "sum(rate(assistant_requests_total{namespace=\"$namespace\"}[5m]))",
           "legendFormat": "demo-assistant"
         },
         {
           "refId": "C",
-          "expr": "sum(rate(scoring_requests_total[5m]))",
+          "expr": "sum(rate(scoring_requests_total{namespace=\"$namespace\"}[5m]))",
           "legendFormat": "scoring"
         }
       ],
@@ -194,17 +194,17 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(django_http_requests_latency_seconds_by_view_method_bucket{namespace=\"llm-audit\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(django_http_requests_latency_seconds_by_view_method_bucket{namespace=\"$namespace\"}[5m])))",
           "legendFormat": "core-web"
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(assistant_request_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(assistant_request_seconds_bucket{namespace=\"$namespace\"}[5m])))",
           "legendFormat": "demo-assistant"
         },
         {
           "refId": "C",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(scoring_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(scoring_seconds_bucket{namespace=\"$namespace\"}[5m])))",
           "legendFormat": "scoring"
         }
       ],
@@ -233,7 +233,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"llm-audit\",container!=\"\"}[5m]))",
+          "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"$namespace\",container!=\"\"}[5m]))",
           "legendFormat": "{{pod}}"
         }
       ],
@@ -260,7 +260,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (pod) (container_memory_working_set_bytes{namespace=\"llm-audit\",container!=\"\"})",
+          "expr": "sum by (pod) (container_memory_working_set_bytes{namespace=\"$namespace\",container!=\"\"})",
           "legendFormat": "{{pod}}"
         }
       ],
@@ -302,7 +302,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "round(sum(increase(audit_runs_total{status=\"done\"}[24h])) or vector(0))",
+          "expr": "round(sum(increase(audit_runs_total{namespace=\"$namespace\",status=\"done\"}[24h])) or vector(0))",
           "legendFormat": ""
         }
       ],
@@ -329,7 +329,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "round(sum(increase(audit_runs_total{status=\"failed\"}[24h])) or vector(0))",
+          "expr": "round(sum(increase(audit_runs_total{namespace=\"$namespace\",status=\"failed\"}[24h])) or vector(0))",
           "legendFormat": ""
         }
       ],
@@ -356,7 +356,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(audit_queue_length)",
+          "expr": "sum(audit_queue_length{namespace=\"$namespace\"})",
           "legendFormat": ""
         }
       ],
@@ -383,7 +383,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "round(sum(increase(scoring_errors_total[1h])) or vector(0))",
+          "expr": "round(sum(increase(scoring_errors_total{namespace=\"$namespace\"}[1h])) or vector(0))",
           "legendFormat": ""
         }
       ],
@@ -410,7 +410,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (result) (rate(audit_questions_total[5m])) * 60",
+          "expr": "sum by (result) (rate(audit_questions_total{namespace=\"$namespace\"}[5m])) * 60",
           "legendFormat": "{{result}}"
         }
       ],
@@ -437,7 +437,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (le, scorer) (rate(scoring_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, scorer) (rate(scoring_seconds_bucket{namespace=\"$namespace\"}[5m])))",
           "legendFormat": "{{scorer}}"
         }
       ],
@@ -466,7 +466,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(audit_run_seconds_bucket[30m])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(audit_run_seconds_bucket{namespace=\"$namespace\"}[30m])))",
           "legendFormat": "p50"
         }
       ],
@@ -477,10 +477,146 @@
         "overrides": []
       },
       "options": {}
+    },
+    {
+      "id": 18,
+      "type": "row",
+      "title": "Autoscaling",
+      "gridPos": {
+        "x": 0,
+        "y": 33,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "Load endpoint requests / s",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 34,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(django_http_requests_total_by_view_transport_method_total{namespace=\"$namespace\",view=\"audit:load\"}[1m]))",
+          "legendFormat": "/api/v1/load"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "core-web pods (HPA)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 34,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(kube_horizontalpodautoscaler_status_current_replicas{namespace=\"$namespace\",horizontalpodautoscaler=\"core-web\"})",
+          "legendFormat": "current"
+        },
+        {
+          "refId": "B",
+          "expr": "max(kube_horizontalpodautoscaler_status_desired_replicas{namespace=\"$namespace\",horizontalpodautoscaler=\"core-web\"})",
+          "legendFormat": "desired"
+        },
+        {
+          "refId": "C",
+          "expr": "sum(rate(container_cpu_usage_seconds_total{namespace=\"$namespace\",container=\"core-web\"}[1m])) / (0.5 * max(kube_horizontalpodautoscaler_status_current_replicas{namespace=\"$namespace\",horizontalpodautoscaler=\"core-web\"}))",
+          "legendFormat": "CPU use per pod (share of 0.5 CPU)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "Cluster nodes and pending pods",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 34,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "count(kube_node_info)",
+          "legendFormat": "nodes"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(kube_pod_status_phase{phase=\"Pending\"}) or vector(0)",
+          "legendFormat": "pending pods (all namespaces)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {}
     }
   ],
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "namespace",
+        "label": "Environment",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(kube_namespace_status_phase{namespace=~\"llm-audit.*\"}, namespace)",
+          "refId": "ns"
+        },
+        "definition": "label_values(kube_namespace_status_phase{namespace=~\"llm-audit.*\"}, namespace)",
+        "refresh": 1,
+        "sort": 1,
+        "includeAll": false,
+        "multi": false
+      }
+    ]
   },
   "annotations": {
     "list": []

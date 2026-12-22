@@ -1,0 +1,24 @@
+# core-web scales on CPU. One pod saturates at about 50 req/s on /api/v1/load
+# (0.5 CPU / 10 ms per request); scaling starts at 60 % of its CPU, about 30 req/s.
+# Pods that no longer fit on the nodes stay Pending, and the AKS cluster
+# autoscaler adds a node for them.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: core-web
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: core-web}
+  minReplicas: 1
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 60}
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies: [{type: Pods, value: 2, periodSeconds: 30}]
+    scaleDown:
+      stabilizationWindowSeconds: 120
+      policies: [{type: Pods, value: 1, periodSeconds: 60}]
