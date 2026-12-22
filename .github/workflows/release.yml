@@ -92,7 +92,9 @@ jobs:
               exit 1
             fi
             if [ -z "$have" ]; then
-              docker buildx imagetools create --tag "ghcr.io/${repo}:${TAG}" "ghcr.io/${repo}:${SOURCE_SHA}"
+              # Exact copy: by default buildx wraps a single image in a new index, with another digest.
+              docker buildx imagetools create --prefer-index=false \
+                --tag "ghcr.io/${repo}:${TAG}" "ghcr.io/${repo}:${SOURCE_SHA}"
             fi
             got=$(scripts/ghcr-digest.sh "$repo" "$TAG")
             if [ "$got" != "$want" ]; then
