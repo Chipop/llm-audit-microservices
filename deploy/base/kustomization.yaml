@@ -6,14 +6,9 @@ resources:
   - postgres.yaml
   - migrate-job.yaml
   - core.yaml
+  - hpa.yaml
   - scoring.yaml
   - demo-assistant.yaml
   - network-policy.yaml
   - monitoring.yaml
-# The Grafana board, picked up by the Grafana sidecar through its label.
-configMapGenerator:
-  - name: grafana-dashboard-llm-audit
-    files: [dashboards/llm-audit.json]
-    options:
-      disableNameSuffixHash: true
-      labels: {grafana_dashboard: "1"}
+# Alerts and the Grafana board are shared by every namespace: deploy/monitoring.

@@ -5,7 +5,6 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: core-web
-  namespace: llm-audit
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
     traefik.ingress.kubernetes.io/router.tls: "true"
@@ -31,7 +30,6 @@ apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
   name: deny-public
-  namespace: llm-audit
 spec:
   ipAllowList:
     # Nobody on the internet: Traefik only lets loopback through.
@@ -41,12 +39,11 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: core-web-private-paths
-  namespace: llm-audit
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
     traefik.ingress.kubernetes.io/router.tls: "true"
     traefik.ingress.kubernetes.io/router.tls.certresolver: letsencrypt
-    traefik.ingress.kubernetes.io/router.middlewares: llm-audit-deny-public@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: llm-audit-prod-deny-public@kubernetescrd
 spec:
   ingressClassName: traefik
   rules:

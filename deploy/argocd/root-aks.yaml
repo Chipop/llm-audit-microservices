@@ -1,5 +1,5 @@
-# Apply once on the dev k3s VM, through:
-#   CLUSTER=vm ENV=dev ./scripts/bootstrap-cluster.sh
+# Apply once on the AKS cluster, through:
+#   CLUSTER=aks ./scripts/bootstrap-cluster.sh
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -10,7 +10,7 @@ spec:
   source:
     repoURL: https://github.com/Chipop/llm-audit-microservices.git
     targetRevision: main
-    path: deploy/argocd/envs/dev
+    path: deploy/argocd/aks
   destination: {server: https://kubernetes.default.svc, namespace: argocd}
   syncPolicy:
     automated: {prune: true, selfHeal: true}

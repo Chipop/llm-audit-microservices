@@ -132,6 +132,9 @@ STORAGES = {
 ASSISTANT_URL = os.environ.get("ASSISTANT_URL", "http://demo-assistant:8000").rstrip("/")
 SCORING_URL = os.environ.get("SCORING_URL", "http://scoring:8000").rstrip("/")
 
+# Secret for /api/v1/load (audit/load.py). Empty: the endpoint answers 404.
+LOAD_TEST_TOKEN = os.environ.get("LOAD_TEST_TOKEN", "")
+
 if not DEBUG and not RUNNING_TESTS:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SESSION_COOKIE_SECURE = env_bool("DJANGO_COOKIE_SECURE", True)

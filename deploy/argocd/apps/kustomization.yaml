@@ -1,7 +1,8 @@
 # The applications of one cluster. root.yaml (minikube) uses them as they are;
-# envs/dev and envs/prod point llm-audit at their own overlay.
+# deploy/argocd/aks turns llm-audit into llm-audit-dev and adds prod and Traefik.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - llm-audit.yaml
   - monitoring.yaml
+  - monitoring-extras.yaml

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import load, views
 
 app_name = "audit"
 
@@ -15,4 +15,5 @@ urlpatterns = [
     path("health/live", views.health_live, name="health-live"),
     path("health/ready", views.health_ready, name="health-ready"),
     path("api/v1/meta", views.meta, name="meta"),
+    path("api/v1/load", load.load, name="load"),
 ]

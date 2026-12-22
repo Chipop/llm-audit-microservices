@@ -10,9 +10,12 @@ spec:
     targetRevision: main
     path: deploy/overlays/local
   destination: {server: https://kubernetes.default.svc, namespace: llm-audit}
+  # The HorizontalPodAutoscaler sets core-web's replica count.
+  ignoreDifferences:
+    - {group: apps, kind: Deployment, name: core-web, jsonPointers: [/spec/replicas]}
   syncPolicy:
     automated: {prune: true, selfHeal: true}
-    syncOptions: [CreateNamespace=true, PruneLast=true]
+    syncOptions: [CreateNamespace=true, PruneLast=true, RespectIgnoreDifferences=true]
     retry:
       limit: 5
       backoff: {duration: 20s, factor: 2, maxDuration: 5m}

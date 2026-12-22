@@ -24,7 +24,7 @@ spec:
             serviceMonitorSelectorNilUsesHelmValues: false
             podMonitorSelectorNilUsesHelmValues: false
             ruleSelectorNilUsesHelmValues: false
-            # Sized for a small single-node cluster (8 GiB, 30 GB disk).
+            # Sized for small nodes (8 GiB) shared with the application.
             retention: 7d
             retentionSize: 2GB
             resources:

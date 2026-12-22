@@ -2,4 +2,4 @@
 resource_group_name  = "academique"
 storage_account_name = "llmaudittfxxxxxx"
 container_name       = "tfstate"
-key                  = "prod.tfstate"
+key                  = "aks.tfstate"

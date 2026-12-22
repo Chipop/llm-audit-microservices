@@ -1,0 +1,15 @@
+# Alerts and the Grafana board for LLM-Audit, one copy for every environment
+# (namespaces llm-audit, llm-audit-dev, llm-audit-prod). Synced by the
+# monitoring-extras application into the monitoring namespace.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+resources:
+  - rules.yaml
+# The board has an Environment selector; the Grafana sidecar loads it by its label.
+configMapGenerator:
+  - name: grafana-dashboard-llm-audit
+    files: [dashboards/llm-audit.json]
+    options:
+      disableNameSuffixHash: true
+      labels: {grafana_dashboard: "1"}
