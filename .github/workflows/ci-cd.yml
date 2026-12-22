@@ -4,7 +4,7 @@ name: CI/CD GitOps
 # then each image is built and scanned BEFORE it is pushed.
 # On main only: the images are pushed to GHCR and the new tag is written to
 # deploy/overlays/local and deploy/overlays/dev. Argo CD sees that commit and
-# deploys it. Production only moves through release.yml and deploy-production.yml.
+# deploys it. Production only moves through deploy-production.yml.
 # CI never talks to a cluster.
 
 on:

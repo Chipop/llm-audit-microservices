@@ -50,9 +50,10 @@ Coût indicatif avec `claude-opus-5-5` (4 $ et 20 $ par million de jetons en ent
 La production ne reçoit que des versions publiées, et seulement à la main.
 
 1. Publier une release GitHub `vX.Y.Z` sur un commit de `main` déjà construit par la CI.
-2. `release.yml` ajoute le tag `vX.Y.Z` aux images de ce commit, sans les reconstruire. Un tag de version existant n'est jamais déplacé.
-3. Lancer **Deploy to production** (`deploy-production.yml`, onglet Actions) depuis `main` avec la version. Le job tourne dans l'environnement GitHub `production`, qui demande une approbation si des relecteurs y sont configurés.
-4. Le job écrit la version dans `deploy/overlays/prod`. Argo CD du cluster prod la déploie.
+2. Lancer **Deploy to production** (`deploy-production.yml`, onglet Actions) depuis `main` avec la version. C'est le seul workflow à lancer ; il enchaîne deux jobs :
+   - **images** ajoute le tag `vX.Y.Z` aux images de ce commit, sans les reconstruire. Un tag de version existant n'est jamais déplacé.
+   - **deploy** écrit la version dans `deploy/overlays/prod`. Il tourne dans l'environnement GitHub `production`, qui demande une approbation si des relecteurs y sont configurés.
+3. Argo CD voit ce commit et déploie la version en prod.
 
 Retour arrière : relancer **Deploy to production** avec une version précédente.
 

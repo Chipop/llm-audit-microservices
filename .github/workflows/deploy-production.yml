@@ -1,10 +1,14 @@
 name: Deploy to production
 
-# Manual only. Writes a published release (vX.Y.Z) into deploy/overlays/prod;
-# Argo CD on the prod cluster sees that commit and deploys it.
-# The job runs in the "production" GitHub environment: add required reviewers
-# there (Settings > Environments) so each deployment needs an approval.
-# Rollback: run it again with an older version.
+# Manual only: one run takes a published release (vX.Y.Z) to production.
+#   1. images: gives the images ci-cd.yml already built and scanned for that
+#      commit the version as a second tag. Nothing is rebuilt: production runs
+#      the exact images tested on main.
+#   2. deploy: writes the version into deploy/overlays/prod; Argo CD sees that
+#      commit and deploys it. This job runs in the "production" GitHub
+#      environment: add required reviewers there (Settings > Environments) so
+#      each deployment needs an approval.
+# Rollback: run it again with an older version. Re-running is always safe.
 # CI never talks to a cluster.
 
 on:
@@ -18,19 +22,21 @@ on:
 permissions:
   contents: read
 
+env:
+  VERSION: ${{ inputs.version }}
+
 jobs:
-  deploy:
-    name: Deploy ${{ inputs.version }} to production
+  images:
+    name: Tag images as ${{ inputs.version }}
     runs-on: ubuntu-24.04
-    environment: production
-    # Shared with the dev promotion in ci-cd.yml: one commit to the deploy overlays at a time.
     concurrency:
-      group: gitops-overlays
+      group: release-${{ inputs.version }}
       cancel-in-progress: false
     permissions:
-      contents: write
+      contents: read
+      packages: write
     env:
-      VERSION: ${{ inputs.version }}
+      SERVICES: core scoring demo-assistant
     steps:
       - name: Only from main
         run: |
@@ -41,9 +47,9 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          fetch-depth: 0
 
-      - name: Check the release and its images
+      - name: Check the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -59,14 +65,91 @@ jobs:
             echo "::error::${VERSION} is a draft or a pre-release."
             exit 1
           fi
-          for s in core scoring demo-assistant; do
-            digest=$(scripts/ghcr-digest.sh "chipop/llm-audit-${s}" "$VERSION")
-            if [ -z "$digest" ]; then
-              echo "::error::ghcr.io/chipop/llm-audit-${s}:${VERSION} does not exist. Check the Release images workflow."
+
+      - name: Find the images built for the release
+        id: source
+        run: |
+          commit=$(git rev-list -n1 "refs/tags/${VERSION}")
+          if ! git merge-base --is-ancestor "$commit" origin/main; then
+            echo "::error::${VERSION} (${commit}) is not on main. Release only commits that main has built."
+            exit 1
+          fi
+
+          # The tip of main is often the bot commit that only writes a new tag in
+          # deploy/overlays: it has no image of its own. Then use the image that commit
+          # deploys, after checking that no source file differs from the released code.
+          source="$commit"
+          if [ -z "$(scripts/ghcr-digest.sh chipop/llm-audit-core "$commit")" ]; then
+            overlay=$(git show "${commit}:deploy/overlays/dev/kustomization.yaml" 2>/dev/null \
+              || git show "${commit}:deploy/overlays/local/kustomization.yaml")
+            source=$(awk '/newTag:/ {print $2; exit}' <<<"$overlay")
+            if ! git diff --quiet "$source" "$commit" -- services testsets; then
+              echo "::error::No images for ${commit} yet, and the last built images (${source}) differ from it. Wait for CI/CD on main to finish, then re-run this workflow."
               exit 1
             fi
-            echo "${s}: ${digest}"
+          fi
+          for s in $SERVICES; do
+            if [ -z "$(scripts/ghcr-digest.sh "chipop/llm-audit-${s}" "$source")" ]; then
+              echo "::error::ghcr.io/chipop/llm-audit-${s}:${source} does not exist. Wait for CI/CD on main, then re-run."
+              exit 1
+            fi
           done
+          echo "Release ${VERSION}: commit ${commit}, images ${source}"
+          echo "sha=${source}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Add the version tag (never moves an existing one)
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          for s in $SERVICES; do
+            repo="chipop/llm-audit-${s}"
+            want=$(scripts/ghcr-digest.sh "$repo" "$SOURCE_SHA")
+            have=$(scripts/ghcr-digest.sh "$repo" "$VERSION")
+            if [ -n "$have" ] && [ "$have" != "$want" ]; then
+              echo "::error::ghcr.io/${repo}:${VERSION} already points to another image (${have}). Release tags are immutable: publish a new version."
+              exit 1
+            fi
+            if [ -z "$have" ]; then
+              # Exact copy: by default buildx wraps a single image in a new index, with another digest.
+              docker buildx imagetools create --prefer-index=false \
+                --tag "ghcr.io/${repo}:${VERSION}" "ghcr.io/${repo}:${SOURCE_SHA}"
+            fi
+            got=$(scripts/ghcr-digest.sh "$repo" "$VERSION")
+            if [ "$got" != "$want" ]; then
+              echo "::error::ghcr.io/${repo}:${VERSION} is ${got}, expected ${want}."
+              exit 1
+            fi
+            echo "| ${s} | \`${VERSION}\` | \`${SOURCE_SHA:0:7}\` | \`${want}\` |" >> rows.md
+          done
+          {
+            echo "### Images for ${VERSION}"
+            echo "| Service | Tag | Built from | Digest |"
+            echo "| --- | --- | --- | --- |"
+            cat rows.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    needs: images
+    name: Deploy ${{ inputs.version }} to production
+    runs-on: ubuntu-24.04
+    environment: production
+    # Shared with the dev promotion in ci-cd.yml: one commit to the deploy overlays at a time.
+    concurrency:
+      group: gitops-overlays
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
 
       - name: Write the version in deploy/overlays/prod
         run: |
