@@ -25,7 +25,7 @@ Ce qui tourne dans le cluster (Argo CD, l'application, Traefik, la supervision) 
 Deux étages travaillent ensemble :
 
 1. **Pods (HPA).** `core-web` a un demi-CPU fixe. L'endpoint `/api/v1/load` coûte 10 ms de CPU par requête, donc un pod sature vers 50 requêtes par seconde. Le `HorizontalPodAutoscaler` ajoute des pods (de 1 à 6) dès que le CPU moyen dépasse 60 %, soit environ 30 req/s par pod.
-2. **Nœuds (cluster autoscaler d'AKS).** Les pods qui ne trouvent plus de place restent `Pending` ; l'autoscaler ajoute alors un nœud (jusqu'à 3). Un nœud occupé à moins de 60 % de son CPU pendant 5 minutes est vidé puis supprimé.
+2. **Nœuds (cluster autoscaler d'AKS).** Les pods qui ne trouvent plus de place restent `Pending` ; l'autoscaler ajoute alors un nœud (jusqu'à 3). Un nœud occupé à moins de 70 % de son CPU (en requêtes) pendant 5 minutes est vidé puis supprimé.
 
 Au repos, le cluster tient sur 2 nœuds (dev, prod, supervision, Argo CD, Traefik et les composants d'AKS) ; le 3e sert à la charge.
 
