@@ -20,7 +20,6 @@ prometheus-data/
 *.tfstate
 *.tfstate.*
 crash.log
-infra/envs/*/backend.hcl
 infra/aks/backend.hcl
 # Database backups taken before a migration
 backups/
