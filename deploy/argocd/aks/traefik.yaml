@@ -50,6 +50,26 @@ spec:
         service:
           annotations:
             service.beta.kubernetes.io/azure-dns-label-name: llm-audit-prod
+        # A second public IP, for llm-audit-dev.spaincentral.cloudapp.azure.com (dev and
+        # Grafana): Azure gives one name per IP. "Local" keeps the visitor's IP, which
+        # the Grafana login limit counts by.
+        extraObjects:
+          - apiVersion: v1
+            kind: Service
+            metadata:
+              name: traefik-dev
+              namespace: traefik
+              annotations:
+                service.beta.kubernetes.io/azure-dns-label-name: llm-audit-dev
+            spec:
+              type: LoadBalancer
+              externalTrafficPolicy: Local
+              selector:
+                app.kubernetes.io/name: traefik
+                app.kubernetes.io/instance: traefik-traefik
+              ports:
+                - {name: web, port: 80, targetPort: web}
+                - {name: websecure, port: 443, targetPort: websecure}
         resources:
           requests: {cpu: 100m, memory: 128Mi}
           limits: {memory: 256Mi}
