@@ -3,7 +3,7 @@
 Projet de master (M2). Une seule base de code sert deux cours.
 
 - **IA / ML / DL** : une application qui évalue un assistant IA sur des questions de démarches administratives, en français et en darija. Chaque réponse est notée par trois évaluateurs (un modèle ML, un modèle DL et un juge LLM). Les trois sont ensuite comparés à un étiquetage humain.
-- **Cloud Computing** : à chaque commit, la chaîne CI construit les images, les analyse, puis écrit le nouveau tag dans Git. Argo CD déploie ce tag sur Kubernetes : minikube en local, une VM Azure avec k3s pour `dev` et une pour `prod`. Prometheus et Grafana surveillent l'ensemble.
+- **Cloud Computing** : à chaque commit, la chaîne CI construit les images, les analyse, puis écrit le nouveau tag dans Git. Argo CD déploie ce tag sur Kubernetes : minikube en local, un cluster AKS sur Azure pour `dev` et `prod`. Le cluster ajoute des pods puis des machines sous la charge. Prometheus et Grafana surveillent l'ensemble.
 
 ## Services
 
@@ -58,11 +58,13 @@ Retour arrière : relancer **Deploy to production** avec une version précédent
 
 Réglage à faire une fois dans GitHub (Settings > Environments > `production`) : *Required reviewers*, et *Deployment branches* limité à `main`.
 
-## Déploiement sur Azure (VM k3s)
+## Déploiement sur Azure (AKS)
 
 Application en production : **https://llm-audit-prod.spaincentral.cloudapp.azure.com** (identifiants dans `.cluster-secrets-prod.env`).
 
-Voir [`infra/README.md`](infra/README.md) : Terraform crée deux VM Linux (`llm-audit-dev`, `llm-audit-prod`) dans le groupe `academique`, chacune avec k3s, un Kubernetes à un nœud. `./scripts/vm-connect.sh <env>` relie `kubectl` à une VM par un tunnel SSH, puis `CLUSTER=vm ENV=<env> ./scripts/bootstrap-cluster.sh` y installe Argo CD.
+Voir [`infra/README.md`](infra/README.md) : Terraform crée un cluster AKS (`llm-audit-aks`) dans le groupe `academique`, de 1 à 3 nœuds selon la charge. Dev et prod y vivent dans les namespaces `llm-audit-dev` et `llm-audit-prod`. `./scripts/aks-connect.sh` relie `kubectl` au cluster, puis `CLUSTER=aks ./scripts/bootstrap-cluster.sh` y installe Argo CD.
+
+`core-web` passe de 1 à 6 pods selon son CPU (un pod sature vers 50 req/s sur `/api/v1/load`), et AKS ajoute un nœud quand les pods ne tiennent plus. `./scripts/load-test.sh dev` le montre.
 
 Les actions GitHub sont épinglées par SHA de commit.
 
@@ -105,7 +107,7 @@ docker compose up --build
 ## Limites connues
 
 - Le secret est créé à la main, hors de Git. Une vraie équipe utiliserait Sealed Secrets, SOPS ou External Secrets.
-- Seule la prod est publique (https://llm-audit-prod.spaincentral.cloudapp.azure.com). Ailleurs, et pour Grafana, Prometheus et Argo CD partout, l'accès se fait par `port-forward` (par le tunnel SSH sur les VM).
+- Seule la prod est publique (https://llm-audit-prod.spaincentral.cloudapp.azure.com). Ailleurs, et pour Grafana, Prometheus et Argo CD partout, l'accès se fait par `port-forward`.
 - Les `NetworkPolicy` sont écrites, mais le réseau par défaut de minikube ne les applique pas. Il faut démarrer minikube avec `--cni=calico` pour les voir agir.
 - L'étiquetage humain est fait par une seule personne.
-- Sur Azure, chaque environnement est une seule VM de 8 Gio : pas de haute disponibilité.
+- Sur Azure, dev et prod partagent un cluster de 3 nœuds au plus (quota de 6 vCPU de l'abonnement étudiant) ; PostgreSQL n'a qu'une instance par environnement.

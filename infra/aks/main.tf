@@ -58,12 +58,14 @@ resource "azurerm_kubernetes_cluster" "this" {
     mode = "Manual"
   }
 
-  # React within minutes, so a load test shows nodes coming and going.
+  # React within minutes, so a load test shows nodes coming and going. A node
+  # under 60 % of its CPU requested is drained: the quiet cluster settles on
+  # 2 nodes, leaving the 3rd for load.
   auto_scaler_profile {
     scan_interval                    = "10s"
     scale_down_delay_after_add       = "5m"
     scale_down_unneeded              = "5m"
-    scale_down_utilization_threshold = "0.5"
+    scale_down_utilization_threshold = "0.6"
   }
 
   # Azure CNI overlay with Cilium: enforces the app's NetworkPolicies.

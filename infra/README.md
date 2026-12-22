@@ -1,94 +1,120 @@
 # Infrastructure Azure (Terraform)
 
-Deux VM Linux, `llm-audit-dev` et `llm-audit-prod`, dans le groupe de ressources existant `academique` (Spain Central). Chacune fait tourner [k3s](https://k3s.io), un Kubernetes complet à un seul nœud. Terraform ne crée ni ne supprime le groupe : il le lit.
+Un seul cluster AKS, `llm-audit-aks`, dans le groupe de ressources existant `academique` (Spain Central). Dev et prod y tournent côte à côte, dans les namespaces `llm-audit-dev` et `llm-audit-prod`. Terraform ne crée ni ne supprime le groupe : il le lit.
 
 | Dossier | Contenu | État Terraform |
 | --- | --- | --- |
-| `bootstrap/` | Compte de stockage qui garde l'état des environnements | local (`terraform.tfstate`, ignoré par Git) |
-| `modules/k3s-vm/` | Réseau, pare-feu (SSH seulement, depuis vos adresses), IP publique, VM Ubuntu Minimal avec swap et k3s installés au premier démarrage | — |
-| `envs/dev/` | La VM dev, éteinte chaque soir à 20:00 (heure du Maroc) | `dev.tfstate` dans le stockage |
-| `envs/prod/` | La VM prod, toujours allumée, publique en HTTPS (`public_web = true`) | `prod.tfstate` dans le stockage |
+| `bootstrap/` | Compte de stockage qui garde l'état Terraform | local (`terraform.tfstate`, ignoré par Git) |
+| `aks/` | Le cluster AKS, son autoscaler de nœuds et l'accès administrateur | `aks.tfstate` dans le stockage |
 
-Ce qui tourne dans les clusters (Argo CD, l'application, la supervision) n'est pas géré ici : `scripts/bootstrap-cluster.sh` installe Argo CD, puis Argo CD applique `deploy/`.
+Ce qui tourne dans le cluster (Argo CD, l'application, Traefik, la supervision) n'est pas géré ici : `scripts/bootstrap-cluster.sh` installe Argo CD, puis Argo CD applique `deploy/`.
 
-## Choix et coût
+## Le cluster
 
-| Élément | Choix | Pourquoi | Prix (Spain Central) |
-| --- | --- | --- | --- |
-| VM | `Standard_B2as_v2` : 2 vCPU, 8 Gio | La taille de 8 Gio proposée à l'abonnement Azure for Students dans cette région (sauf zone 2). 4 Gio ne suffit pas (voir plus bas) | 71,39 $/mois allumée en continu |
-| Système | Ubuntu 24.04 LTS Minimal | Pas de licence, image plus petite que la version serveur | 0 $ |
-| Disque | HDD standard (`Standard_LRS`), 30 Go | Le type le moins cher. Azure refuse un disque plus petit que l'image (30 Go pour Ubuntu) ; 20 et 30 Go sont facturés au même palier de 32 Go | 1,54 $/mois |
-| IP publique | Standard, statique | Nécessaire pour SSH | 3,65 $/mois |
-| Pare-feu, réseau, arrêt automatique | — | L'arrêt automatique d'Azure (DevTest Labs) n'existe pas en Spain Central : la VM dev se désalloue elle-même (voir Exploitation) | 0 $ |
+| Élément | Choix | Pourquoi |
+| --- | --- | --- |
+| Plan de contrôle | AKS, niveau Free, Kubernetes 1.37, correctifs automatiques (`patch`) | Gratuit ; Azure gère l'API, etcd et les mises à jour |
+| Nœuds | Un pool `system` de `Standard_B2as_v2` (2 vCPU, 8 Gio), **de 1 à 3 nœuds** | Seule la série B a du quota sur l'abonnement Azure for Students ; 3 × 2 vCPU = le quota régional de 6 vCPU |
+| Pods par nœud | 60 | AKS réserve 20 Mo de mémoire par pod autorisé : 60 au lieu de 250 rend environ 3,8 Go aux applications |
+| Réseau | Azure CNI overlay avec Cilium | Applique les `NetworkPolicy` de l'application |
+| API Kubernetes | Joignable seulement depuis `admin_cidrs` ; connexion Entra ID (`az login` + kubelogin), comptes locaux désactivés | Pas de certificat administrateur statique à protéger |
+| Entrée web | Traefik (chart Helm, installé par Argo CD) derrière un load balancer Azure, nom `llm-audit-prod.spaincentral.cloudapp.azure.com`, certificat Let's Encrypt | Seule l'application prod est publique |
 
-Total : environ **76,60 $/mois pour prod**. Dev ne paie la VM que lorsqu'elle est allumée : à 9 h par jour en semaine, environ **24 $/mois**. Le disque et l'IP restent facturés quand une VM est éteinte.
+### Mise à l'échelle automatique
 
-Une VM éteinte par l'arrêt automatique ne redémarre pas seule : `az vm start -g academique -n llm-audit-dev`.
+Deux étages travaillent ensemble :
 
-Pour passer au SSD si le disque est trop lent : `os_disk_type = "StandardSSD_LRS"` (2,40 $/mois).
+1. **Pods (HPA).** `core-web` a un demi-CPU fixe. L'endpoint `/api/v1/load` coûte 10 ms de CPU par requête, donc un pod sature vers 50 requêtes par seconde. Le `HorizontalPodAutoscaler` ajoute des pods (de 1 à 6) dès que le CPU moyen dépasse 60 %, soit environ 30 req/s par pod.
+2. **Nœuds (cluster autoscaler d'AKS).** Les pods qui ne trouvent plus de place restent `Pending` ; l'autoscaler ajoute alors un nœud (jusqu'à 3). Un nœud occupé à moins de 60 % de son CPU pendant 5 minutes est vidé puis supprimé.
 
-### Mémoire : pourquoi 8 Gio
+Au repos, le cluster tient sur 2 nœuds (dev, prod, supervision, Argo CD, Traefik et les composants d'AKS) ; le 3e sert à la charge.
 
-La pile complète (k3s, Argo CD, Prometheus et Grafana, PostgreSQL, les trois services dont deux chargent un modèle d'embedding d'environ 650 Mo chacun) dépasse 4 Gio.
+## Coût
 
-Constaté sur dev en 4 Gio (`Standard_B2ls_v2`, 21/12/2026) : la mémoire disponible tombe sous 800 Mo, le swap sur le HDD sature le disque (file d'attente ≈ 65) et la VM ne répond plus, ni l'API Kubernetes ni SSH. Aucun pod n'est `OOMKilled` et le CPU n'est pas en cause (crédits B-series intacts) : tout ralentit jusqu'à s'arrêter. D'où 8 Gio.
+Prix catalogue Azure, Spain Central, en dollars US par mois.
 
-Ce qui reste en place pour économiser la mémoire et le disque : k3s sans Traefik ni ServiceLB, Argo CD sans Dex, notifications ni ApplicationSet, Prometheus limité à 768 Mio et 2 Go de données, 2 Gio de swap en marge.
+| Élément | 2 nœuds (repos) | 3 nœuds (en charge tout le mois) |
+| --- | --- | --- |
+| Nœuds `Standard_B2as_v2` (71,39 $ chacun) | 142,78 | 214,17 |
+| Disques système des nœuds (30 Go) | environ 10 | environ 15 |
+| Disques des données (PostgreSQL ×2, Traefik ; SSD standard) | environ 3 | environ 3 |
+| IP publiques (entrée Traefik, sortie du cluster) | 7,30 | 7,30 |
+| Plan de contrôle AKS (Free), load balancer, réseau | 0 | 0 |
+| **Total** | **environ 163** | **environ 240** |
 
-Changer de taille : `vm_size` dans `envs/<env>/main.tf` (ou le défaut du module), puis `terraform apply`. La VM est redimensionnée sur place, avec un redémarrage ; relancer ensuite `./scripts/vm-connect.sh <env>`.
+Le 3e nœud n'est payé que pendant qu'il existe. Pour tout arrêter sans rien supprimer : `az aks stop -g academique -n llm-audit-aks` (seuls les disques et les IP restent facturés), puis `az aks start`.
 
 ## Prérequis
 
-`az`, `terraform` (≥ 1.9), `kubectl`, `helm`, une clé SSH (`~/.ssh/id_rsa.pub` par défaut, variable `ssh_public_key_path`). Puis, dans chaque terminal :
+`az`, `terraform` (≥ 1.9), `kubectl`, `kubelogin`, `helm`. Puis, dans chaque terminal :
 
 ```bash
 az login
 export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)
-export TF_VAR_admin_cidrs="[\"$(curl -s https://api.ipify.org)/32\"]"   # votre IP, seule autorisée en SSH
+export TF_VAR_admin_cidrs="[\"$(curl -s https://api.ipify.org)/32\"]"   # adresses autorisées sur l'API Kubernetes
 ```
 
-Si votre IP change (autre réseau), refaire l'export puis `terraform apply` pour mettre à jour le pare-feu.
+Ajouter dans cette liste toute autre adresse à garder (par exemple `,\"41.92.109.72/32\"`) : Terraform remplace la liste entière. Si votre IP change (autre réseau), refaire l'export puis `terraform -chdir=infra/aks apply`.
 
 ## Première installation
 
 ```bash
-# 1. Stockage de l'état (une seule fois)
+# 1. Fournisseur Azure d'AKS (une seule fois par abonnement)
+az provider register --namespace Microsoft.ContainerService
+
+# 2. Stockage de l'état (une seule fois)
 terraform -chdir=infra/bootstrap init
 terraform -chdir=infra/bootstrap apply
 terraform -chdir=infra/bootstrap output -raw backend_config   # nom du compte de stockage
 
-# 2. La VM d'un environnement (dev, puis prod)
-cp infra/envs/dev/backend.hcl.example infra/envs/dev/backend.hcl   # y mettre storage_account_name
-terraform -chdir=infra/envs/dev init -backend-config=backend.hcl
-terraform -chdir=infra/envs/dev apply
+# 3. Le cluster (environ 6 minutes)
+cp infra/aks/backend.hcl.example infra/aks/backend.hcl   # y mettre storage_account_name
+terraform -chdir=infra/aks init -backend-config=backend.hcl
+terraform -chdir=infra/aks apply
 
-# 3. kubectl vers la VM (tunnel SSH), puis Argo CD et les secrets
-./scripts/vm-connect.sh dev
-export KUBECONFIG=~/.kube/llm-audit-dev.yaml
-CLUSTER=vm ENV=dev ./scripts/bootstrap-cluster.sh
+# 4. kubectl vers le cluster, puis Argo CD et les secrets
+./scripts/aks-connect.sh
+export KUBECONFIG=~/.kube/llm-audit-aks.yaml
+CLUSTER=aks ./scripts/bootstrap-cluster.sh
+kubectl -n argocd get applications
 ```
 
-Même chose pour `prod`. Le premier démarrage (swap, k3s) prend quelques minutes ; `vm-connect.sh` l'attend. Le script de bootstrap refuse de s'exécuter si le contexte `kubectl` n'est pas `llm-audit-<env>`. Les mots de passe de chaque environnement sont dans `.cluster-secrets-<env>.env` (ignoré par Git).
+Le script de bootstrap refuse de s'exécuter si le contexte `kubectl` n'est pas `llm-audit-aks`. Il garde les mots de passe déjà présents dans `.cluster-secrets-dev.env` et `.cluster-secrets-prod.env` (ignorés par Git, mode 600) et ajoute ceux qui manquent, dont `LOAD_TEST_TOKEN`.
 
-L'API Kubernetes (port 6443) n'est jamais ouverte sur Internet : `vm-connect.sh` ouvre un tunnel SSH vers `127.0.0.1:16443` (dev) ou `127.0.0.1:26443` (prod). Après un redémarrage de votre machine ou de la VM, relancer `./scripts/vm-connect.sh <env>`.
+## Test de charge
 
-## Accès public (prod)
+```bash
+./scripts/load-test.sh dev                    # paliers 20 à 150 req/s, 60 s chacun
+./scripts/load-test.sh dev "20,40,80,120,160" 120
+```
 
-`public_web = true` (prod seulement) :
+Le script lance un Job dans le namespace (la commande `load_test` de l'image core), qui appelle `/api/v1/load` par le Service `core-web`, donc sur tous les pods. Pendant le test, il affiche les pods de l'HPA, les pods `Pending` et le nombre de nœuds ; à la fin, le débit obtenu et les latences de chaque palier. Le tableau Grafana LLM-Audit a une rangée « Autoscaling » qui montre la même chose.
 
-- l'IP publique reçoit le nom gratuit `llm-audit-prod.spaincentral.cloudapp.azure.com` ;
-- le pare-feu ouvre 80 et 443 à tout Internet (SSH reste limité à `admin_cidrs`) ;
-- k3s active Traefik et ServiceLB, qui écoutent sur 80 et 443 de la VM ;
-- Traefik obtient un certificat Let's Encrypt (défi TLS-ALPN sur 443) et redirige HTTP vers HTTPS (`deploy/argocd/envs/prod/traefik-config.yaml`) ;
-- l'Ingress `deploy/overlays/prod/ingress.yaml` publie seulement l'application. Grafana, Prometheus et Argo CD restent privés.
+Mesuré sur dev le 22/12/2026 (`./scripts/load-test.sh dev "20,40,80,120,160" 120`, 0 erreur sur 10 minutes) :
 
-Sur une VM existante, Terraform change la configuration de k3s par une *run command* (`k3s-config`), qui redémarre k3s ; les conteneurs continuent de tourner. Django n'accepte plus de connexion par `port-forward` en prod (cookies HTTPS seulement) : utiliser l'adresse publique.
+| Débit demandé | Débit obtenu | Latence p50 | Pods `core-web` | Nœuds | Ce qui se passe |
+| --- | --- | --- | --- | --- | --- |
+| 20 et 40 req/s | 20 et 40 req/s | 15 ms | 1 | 2 | Un pod suffit |
+| 80 req/s | 43,5 req/s | 1,5 s | 1, puis 1 de plus `Pending` | 2 | Le pod sature ; l'HPA en demande un 2e, qui n'a pas de place |
+| 120 req/s | 88 req/s | 0,7 s | 2 | 3 | L'autoscaler ajoute un nœud (environ 2 min 30) ; le 2e pod démarre dessus |
+| 160 req/s | 172 req/s | 0,35 s | 4 | 3 | L'HPA passe à 4 pods, qui tiennent sur le nouveau nœud |
+
+Le générateur limite le nombre de requêtes en vol (64) : quand les pods saturent, le débit obtenu plafonne et la latence monte, au lieu d'erreurs.
+
+L'endpoint n'existe que pour qui envoie l'en-tête `X-Load-Token` égal au secret `LOAD_TEST_TOKEN` (sinon 404). La prod n'a cet endpoint qu'après la première release qui le contient.
 
 ## Exploitation
 
-- **Accès à l'application** : avec le `KUBECONFIG` de l'environnement, les mêmes `kubectl port-forward` que sur minikube (voir le README principal).
-- **Arrêt automatique (dev)** : un timer systemd sur la VM (`llm-audit-deallocate.timer`, 20:00 `Africa/Casablanca`) appelle l'action ARM *deallocate* avec l'identité managée de la VM, qui n'a de droits que sur elle-même. Désallouée, la VM ne coûte plus que le disque et l'IP. Vérifier : `ssh azureuser@<ip> systemctl list-timers llm-audit-deallocate.timer`. Sur une VM dev qui existait avant ce mécanisme, appliquer en deux fois : `terraform apply -target=module.vm.azurerm_linux_virtual_machine.this`, puis `terraform apply`.
-- **Mise à jour de k3s** : sur la VM, relancer l'installeur avec la nouvelle version (`curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=vX.Y.Z+k3s1 sh -s - server`). Changer `k3s_version` dans Terraform ne touche pas une VM existante : cloud-init ne s'exécute qu'au premier démarrage, et la VM n'est jamais recréée pour ça.
-- **Mises à jour Ubuntu** : les correctifs de sécurité s'installent seuls (`unattended-upgrades`). Un redémarrage reste manuel.
-- **Sauvegarde** : les données de PostgreSQL sont sur le disque de la VM. Avant toute opération risquée : `az snapshot create -g academique -n llm-audit-prod-$(date +%F) --source llm-audit-prod-os`.
-- **Tout supprimer** : `terraform -chdir=infra/envs/<env> destroy`. Le groupe `academique` reste.
+- **Accès** : l'application prod sur son adresse publique ; le reste par `port-forward` :
+
+  ```bash
+  kubectl -n llm-audit-dev port-forward svc/core-web 8080:8000          # application dev
+  kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80    # Grafana (dev et prod)
+  kubectl -n argocd port-forward svc/argocd-server 8443:443            # Argo CD
+  ```
+
+  Grafana : `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` de `.cluster-secrets-prod.env`. Le sélecteur « Environment » du tableau LLM-Audit choisit dev ou prod.
+- **Voir l'autoscaling** : `kubectl get hpa -A`, `kubectl get nodes`, `kubectl -n kube-system describe cm cluster-autoscaler-status`.
+- **Sauvegarde de la base** : `kubectl -n llm-audit-prod exec postgres-0 -- sh -c 'pg_dump -U "$POSTGRES_USER" -d llm_audit -Fc' > backups/prod.dump` ; restauration avec `pg_restore --clean --if-exists --no-owner --single-transaction` (`backups/` est ignoré par Git).
+- **Changer la taille ou le nombre de nœuds** : `node_vm_size`, `node_min_count`, `node_max_count` dans `infra/aks/variables.tf`, puis `terraform apply`.
+- **Tout supprimer** : `terraform -chdir=infra/aks destroy`. Le groupe `academique` et le stockage de l'état restent.
