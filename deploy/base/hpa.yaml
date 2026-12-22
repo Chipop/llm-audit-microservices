@@ -6,6 +6,10 @@ apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
   name: core-web
+  annotations:
+    # After core-web (wave 2): an HPA without its Deployment counts as degraded
+    # and would stop the sync before core-web is created.
+    argocd.argoproj.io/sync-wave: "3"
 spec:
   scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: core-web}
   minReplicas: 1
