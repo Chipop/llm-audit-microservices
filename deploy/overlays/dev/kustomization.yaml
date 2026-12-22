@@ -13,8 +13,8 @@ patches:
         value: "localhost,127.0.0.1,core-web,core-web.llm-audit-dev.svc"
 images:
   - name: ghcr.io/chipop/llm-audit-core
-    newTag: 701798d1687227075da75d6697bdf4c7ca8f5e07
+    newTag: 5dc14bec3fcb3bc889bb62685ccaf44e6fb6158d
   - name: ghcr.io/chipop/llm-audit-scoring
-    newTag: 701798d1687227075da75d6697bdf4c7ca8f5e07
+    newTag: 5dc14bec3fcb3bc889bb62685ccaf44e6fb6158d
   - name: ghcr.io/chipop/llm-audit-demo-assistant
-    newTag: 701798d1687227075da75d6697bdf4c7ca8f5e07
+    newTag: 5dc14bec3fcb3bc889bb62685ccaf44e6fb6158d
