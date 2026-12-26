@@ -13,7 +13,7 @@ variable "admin_cidrs" {
 }
 
 variable "cluster_name" {
-  type    = string
+  type = string
   default = "llm-audit-aks"
 }
 
